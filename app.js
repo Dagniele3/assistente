@@ -25,9 +25,12 @@ let dati = LS.get('dati', null);
 let coda = LS.get('coda', []);
 let statoSync = { stato: 'idle', ultimo: LS.get('ultimoSync', null), errore: '' };
 
-const SCHEDE = ['Movimenti', 'Scheda', 'Log', 'Scadenze', 'Spesa', 'Pasti', 'Peso', 'Quaderno', 'Bollette', 'Alimenti', 'Salute', 'Attività', 'Uscite', 'Appunti', 'Sezioni appunti', 'Mobilità', 'Diario mobilità', 'Giorni'];
+const SCHEDE = ['Movimenti', 'Scheda', 'Log', 'Scadenze', 'Spesa', 'Pasti', 'Peso', 'Quaderno', 'Bollette', 'Alimenti', 'Salute', 'Attività', 'Uscite', 'Appunti', 'Sezioni appunti', 'Mobilità', 'Diario mobilità', 'Giorni',
+  'Piatti', 'Piani', 'Calendario piani', 'Cibo giorni', 'Storico cibo'];   // v20
 // v11: le righe degli Appunti si inviano solo allo script v11 (quello vecchio le scarterebbe): fino ad allora restano in coda.
 const SCHEDE_V11 = ['Appunti', 'Sezioni appunti'];
+// v20: idem per le schede del cibo
+const SCHEDE_V20 = ['Piatti', 'Piani', 'Calendario piani', 'Cibo giorni'];
 function script11() { return Number((dati && dati.versione) || 0) >= 11; }
 
 function datiVuoti() {
@@ -154,7 +157,7 @@ async function sincronizza() {
       coda = coda.filter(o => o !== op);
       LS.set('coda', coda);
     }
-    const inviate = coda.filter(o => o.tipo !== 'quaderno' && (SCHEDE_V11.indexOf(o.scheda) < 0 || script11()));
+    const inviate = coda.filter(o => o.tipo !== 'quaderno' && (SCHEDE_V11.indexOf(o.scheda) < 0 || script11()) && (SCHEDE_V20.indexOf(o.scheda) < 0 || script20()));
     if (inviate.length) {
       inviate.forEach(o => { o._inviata = true; });   // v11: da qui non si uniscono più modifiche a queste operazioni
       await api('sync', { operazioni: inviate });
@@ -167,6 +170,7 @@ async function sincronizza() {
     dati = { schede: fresco.schede, categorie: fresco.categorie, parametri: fresco.parametri, casa: fresco.casa, fisico: fresco.fisico, server: fresco.server, versione: fresco.versione, batteria: fresco.batteria,
       piuRichiesti: fresco.piuRichiesti || [],   // v15.2: "Più richiesti" della Spesa (script 13)
       postaNuove: fresco.postaNuove == null ? null : fresco.postaNuove,   // v19: Home
+      cibo: fresco.cibo || null,   // v20: spesa di domani e verdetto
       importMovimenti: fresco.importMovimenti || null };   // v18 (W4): ultimo import per Finanze › Dati
     giorniCambiati();
     coda.forEach(applicaLocale); // modifiche fatte durante l'invio
@@ -345,7 +349,7 @@ function pastiOggi() {
 const VISTE = {
   '': vistaHome, finanze: vistaFinanze, movimenti: vistaMovimenti, budget: vistaBudget, bollette: vistaBollette, mutuo: vistaMutuo, scadenze: vistaScadenze, spesa: vistaSpesa,
   allenamento: vistaAllenamento, scheda: vistaScheda, progressi: vistaProgressi, mobilita: vistaMobilita, // v16
-  cibo: vistaCibo, dieta: vistaCibo, piano: vistaPiano, controlli: vistaControlli, peso: vistaPeso, impostazioni: main => vistaImpostazioni(main, false),
+  cibo: vistaCibo, dieta: vistaCibo, piano: vistaPiano, controlli: vistaControlli, settimana: vistaSettimanaCibo, alimenti: vistaAlimenti, obiettivi: vistaObiettivi, peso: vistaPeso, impostazioni: main => vistaImpostazioni(main, false),
   fuori: vistaFuori, uscita: vistaUscita, anno: vistaAnnoFuori, vola: vistaSiVola, // v8
   tranquillita: vistaTranquillita, // v10
   regole: vistaRegole, appunti: vistaAppunti, // v11
@@ -1752,7 +1756,8 @@ function vistaSpesa(main) {
       <div class="azioni"><button class="primario" type="submit">${st.modifica ? 'Salva' : 'Crea'}</button><button type="button" id="lista-annulla">Annulla</button>
         ${st.modifica ? '<button type="button" id="lista-elimina" class="testo-rosso">Elimina la lista</button>' : ''}</div></form>`;
   } else {
-    const voci = vociLista(lista.nome), da = voci.filter(x => x.Preso !== true), presi = voci.filter(x => x.Preso === true);
+    const domani = lista.nome === LISTA_SPESA ? perDomaniHtml() : '';   // v20: due sezioni
+    const voci = vociLista(lista.nome).filter(x => !delPiano(x)), da = voci.filter(x => x.Preso !== true), presi = voci.filter(x => x.Preso === true);
     const riga = x => `<li class="${x.Preso === true ? 'fatto' : ''}">
       <input type="checkbox" data-spunta="${esc(x.ID)}" ${x.Preso === true ? 'checked' : ''} aria-label="${lista.prepara ? 'Pronto' : 'Preso'}">
       <div class="corpo"><div>${esc(x.Articolo)}</div>${x['Quantità'] ? `<div class="sotto">${esc(x['Quantità'])}</div>` : ''}</div>
@@ -1760,12 +1765,12 @@ function vistaSpesa(main) {
     const inLista = {};
     da.forEach(x => { inLista[normalizza(x.Articolo)] = 1; });
     const rapidi = lista.nome === LISTA_SPESA ? (dati.piuRichiesti || []).filter(r => !inLista[normalizza(r.articolo)]).slice(0, 8) : [];
-    dx = `<div class="carta"><div class="testata"><div><h2 class="liste-titolo">${lista.nome === LISTA_SPESA ? '🛒 ' : ''}${esc(lista.nome)}</h2>
+    dx = `${domani}<div class="carta"><div class="testata"><div><h2 class="liste-titolo">${lista.nome === LISTA_SPESA ? '🛒 ' : ''}${esc(domani ? 'La mia spesa' : lista.nome)}</h2>
         <div class="piccolo">${lista.gruppo ? esc(lista.gruppo) + ' · ' : ''}${lista.prepara ? '☑ da preparare (si riusa)' : '• da comprare'}</div></div>
         ${lista.nome === LISTA_SPESA ? '' : '<button type="button" class="piccolo-b" id="lista-modifica">✎ Modifica</button>'}</div>
       ${lista.prepara && voci.length ? `<div class="avanz"><span style="width:${presi.length / voci.length * 100}%;background:var(--verde)"></span></div><div class="piccolo">${presi.length} su ${voci.length} pronti</div>` : ''}
       <form class="liste-aggiungi" id="f-voce">
-        <input name="articolo" required autocomplete="off" placeholder="Aggiungi a ${esc(lista.nome)}…" aria-label="Voce">
+        <input name="articolo" required autocomplete="off" placeholder="Aggiungi a ${esc(domani ? 'La mia spesa' : lista.nome)}…" aria-label="Voce">
         <input name="quantita" class="q" placeholder="Quantità" aria-label="Quantità o nota">
         <button class="primario" type="submit">Aggiungi</button></form>
       ${rapidi.length ? `<div class="piccolo">Più richiesti · tocca per rimetterli in lista</div><div class="chips liste-rapidi">${rapidi.map(r => `<button type="button" class="chip chip-piccolo" data-rapido="${esc(r.articolo)}">＋ ${esc(r.articolo)}</button>`).join('')}</div>` : ''}
@@ -1828,7 +1833,7 @@ function collegaListe(main, lista, liste) {
   };
   $$('[data-rapido]', main).forEach(b => {
     b.onclick = () => {
-      const nome = b.dataset.rapido, c = vociLista(LISTA_SPESA).find(x => normalizza(x.Articolo) === normalizza(nome));
+      const nome = b.dataset.rapido, c = vociLista(LISTA_SPESA).find(x => !delPiano(x) && normalizza(x.Articolo) === normalizza(nome));
       if (c) salva('Spesa', { 'Preso': false, 'Aggiunto il': oggiK() }, c.ID);
       else salva('Spesa', { 'Articolo': nome, 'Preso': false, 'Aggiunto il': oggiK() });
       toast(nome + ' in lista');
@@ -1837,8 +1842,9 @@ function collegaListe(main, lista, liste) {
   });
   $$('[data-spunta]', main).forEach(c => { c.onchange = () => { salva('Spesa', { 'Preso': c.checked }, c.dataset.spunta); ridisegna(); }; });
   $$('[data-elimina]', main).forEach(b => { b.onclick = () => { elimina('Spesa', b.dataset.elimina); ridisegna(); }; });
+  collegaPerDomani(main, ridisegna);   // v20
   const sv = $('#svuota', main);
-  if (sv) sv.onclick = () => { vociLista(lista.nome).filter(x => x.Preso === true).forEach(x => elimina('Spesa', x.ID)); ridisegna(); };
+  if (sv) sv.onclick = () => { vociLista(lista.nome).filter(x => x.Preso === true && !delPiano(x)).forEach(x => elimina('Spesa', x.ID)); ridisegna(); };
   const ric = $('#lista-ricomincia', main);
   if (ric) ric.onclick = () => { vociLista(lista.nome).filter(x => x.Preso === true).forEach(x => salva('Spesa', { 'Preso': false }, x.ID)); ridisegna(); };
 }
@@ -2490,20 +2496,16 @@ function rigaBatteria() {
 // Unità del piano = la SETTIMANA: ogni giorno ha un tipo A (allenamento), R (riposo), L (libero) con le sue kcal.
 // Stesse regole dello script (pianoCibo_): tipi dal parametro "Settimana tipo cibo" o, se vuoto, A nei giorni con esercizi.
 
-const SCHEDE_CIBO = [['cibo', 'Diario'], ['piano', 'Piano'], ['controlli', 'Controlli'], ['peso', 'Peso']];
 const ORDINE_PASTI = ['Colazione', 'Pranzo', 'Spuntino', 'Cena'];
 const SETTIMANA = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'];
 
-function schedeCibo(attiva) {
-  return `<nav class="schede-fin">${SCHEDE_CIBO.map(s => `<a href="#/${s[0]}" class="${s[0] === attiva ? 'attiva' : ''}">${s[1]}</a>`).join('')}</nav>`;
-}
 
 function piano() {
   const num = (nome, def) => { const v = n(par(nome)); return v > 0 ? v : def; };
   const base = num('Obiettivo kcal', 2200);
   const kcal = { A: num('Kcal giorno allenamento', base), R: num('Kcal giorno riposo', base), L: num('Kcal giorno libero', base) };
-  let tipi = String(par('Settimana tipo cibo') || '').toUpperCase().replace(/[^ARL]/g, '');
-  if (tipi.length !== 7) {
+  let tipi = '';   // v20: A = giorno con esercizi, R = gli altri
+  {
     const g = {};
     righe('Scheda').forEach(e => { if (String(e.Esercizio || '').trim()) g[normalizza(e.Giorno)] = true; });
     tipi = SETTIMANA.map(x => (g[normalizza(x)] ? 'A' : 'R')).join('');
@@ -2558,249 +2560,9 @@ function anelloSvg(valore, obiettivo, testo, sotto) {
     <text x="50" y="65" text-anchor="middle" font-size="8.5" fill="var(--testo-2)">${esc(sotto)}</text></svg>`;
 }
 
-function barraMacro(nome, g, obiettivo, colore) {
-  return `<div class="macro-riga"><div class="budget-testa"><span>${nome}</span><span class="num"><strong>${Math.round(g)}</strong>/${obiettivo} g</span></div>
-    <div class="barra-mutuo sottile"><span style="width:${Math.min(100, obiettivo ? g / obiettivo * 100 : 0)}%;background:${colore}"></span></div></div>`;
-}
 
 // Diario ────────────────────────────
 
-function pastoPerOra(h) { return h < 11 ? 'Colazione' : h < 15 ? 'Pranzo' : h < 18 ? 'Spuntino' : 'Cena'; }
-
-function vistaCibo(main, query) {
-  const k = (query && query.get('giorno')) || oggiK();
-  const pi = piano(), tipo = tipoDel(pi, k), ob = pi.kcal[tipo], mg = macroDel(pi, ob);
-  const lista = pastiDel(k), tot = totaliPasti(lista);
-  const alimenti = righe('Alimenti').filter(a => String(a.Nome || '').trim()).sort((a, b) => n(b.Usi) - n(a.Usi));
-  let pastoScelto = pastoPerOra(new Date().getHours());
-  const gruppi = ORDINE_PASTI.concat(lista.map(p => p.Pasto).filter(x => x && ORDINE_PASTI.indexOf(x) < 0))
-    .filter((x, i, a) => a.indexOf(x) === i);
-
-  main.innerHTML = `
-    <div class="testata"><h1>Cibo</h1><span class="piccolo">${k === oggiK() ? 'oggi' : dataBreve(k)}</span></div>
-    ${schedeCibo('cibo')}
-    <div class="carta riga-anello">
-      ${anelloSvg(tot.kcal, ob, String(Math.round(tot.kcal)), 'di ' + ob + ' kcal')}
-      <div class="corpo-anello">
-        <div class="etichetta">${k === oggiK() ? 'Oggi' : dataBreve(k)} · ${NOMI_TIPO[tipo]}</div>
-        <div class="piccolo">${tot.kcal <= ob ? 'restano <strong>' + Math.round(ob - tot.kcal) + ' kcal</strong>' : '<span class="testo-giallo">oltre di ' + Math.round(tot.kcal - ob) + ' kcal</span>'} · obiettivo del giorno dal Piano</div>
-        ${barraMacro('Prot', tot.p, mg.p, '#5fd3b0')}${barraMacro('Carb', tot.c, mg.c, '#6ea8ff')}${barraMacro('Grassi', tot.g, mg.g, '#ffcf5a')}
-      </div>
-    </div>
-    <div class="carta" style="margin-top:12px">
-      <div class="etichetta">Aggiungi</div>
-      <form id="f-cibo" class="riga-aggiungi"><input id="cibo-testo" placeholder='cosa hai mangiato… (es. "pasta 100 g")' autocomplete="off" list="lista-alimenti">
-        <datalist id="lista-alimenti">${alimenti.map(a => `<option value="${esc(a.Nome)}">`).join('')}</datalist>
-        <button class="primario" type="submit" aria-label="Aggiungi">＋</button></form>
-      <div class="chips"><button type="button" class="chip attivo" id="cibo-pasto">${pastoScelto}</button><span class="piccolo" style="align-self:center">rapidi:</span>
-        ${alimenti.slice(0, 6).map(a => `<button type="button" class="chip" data-rapido="${esc(a.ID)}">${esc(a.Nome)} ${Math.round(n(a.Kcal))}</button>`).join('') || '<span class="piccolo" style="align-self:center">nessun alimento salvato</span>'}</div>
-      <div id="cibo-nuovo" class="nascosto">
-        <p class="piccolo">Alimento nuovo: scrivi una volta kcal e macro, poi resta tra i salvati.</p>
-        <div class="griglia-4"><label class="campo">kcal<input id="n-kcal" inputmode="decimal"></label><label class="campo">prot g<input id="n-p" inputmode="decimal"></label>
-          <label class="campo">carb g<input id="n-c" inputmode="decimal"></label><label class="campo">grassi g<input id="n-g" inputmode="decimal"></label></div>
-        <label class="campo-riga"><span><input type="checkbox" id="n-salva" checked> salva tra gli alimenti</span><button type="button" class="primario piccolo-b" id="n-ok">Aggiungi</button></label>
-      </div>
-      <p class="piccolo">kcal e macro dagli alimenti salvati; se è nuovo li scrivi una volta e restano.</p>
-    </div>
-    <div class="carta" style="margin-top:12px">
-      <div class="budget-testa"><span class="etichetta" style="margin:0">${k === oggiK() ? 'Oggi' : 'Il'} a tavola</span>
-        <span><a class="bottone piccolo-b" href="#/cibo?giorno=${spostaGiorni(k, -1)}" aria-label="Giorno prima">◀</a> ${dataBreve(k)}
-        ${k < oggiK() ? `<a class="bottone piccolo-b" href="#/cibo?giorno=${spostaGiorni(k, 1)}" aria-label="Giorno dopo">▶</a>` : ''}</span></div>
-      ${gruppi.map(g => {
-        const p = lista.filter(x => (x.Pasto || 'Spuntino') === g);
-        return `<div class="pasto-gruppo"><div class="budget-testa"><strong>${esc(g)}${p.length && p[0].Ora ? ' <span class="piccolo">' + esc(String(p[0].Ora).slice(0, 5)) + '</span>' : ''}</strong>
-          <span class="num">${p.length ? Math.round(totaliPasti(p).kcal) + ' kcal' : '<a href="#" data-aggiungi="' + esc(g) + '">＋ aggiungi</a>'}</span></div>
-          ${p.map(x => `<div class="budget-testa pasto-riga"><span>${esc(x['Cosa ho mangiato'] || '')}</span><span class="num">${Math.round(n(x.Kcal))}
-            <button class="piccolo-b lucchetto" data-elimina-pasto="${esc(x.ID)}" aria-label="Elimina">✕</button></span></div>`).join('')}</div>`;
-      }).join('')}
-    </div>
-    ${bottonePenna('Pasti')}`;
-
-  const aggiungi = (nome, valori, alimento) => {
-    const ora = k === oggiK() ? oraAdesso() : '12:00';
-    salva('Pasti', Object.assign({ 'Data': k, 'Ora': ora, 'Pasto': pastoScelto, 'Cosa ho mangiato': nome }, valori));
-    if (alimento) salva('Alimenti', { 'Usi': n(alimento.Usi) + 1 }, alimento.ID);
-    toast(nome + ' · ' + Math.round(n(valori.Kcal)) + ' kcal');
-    vistaCibo(main, query);
-  };
-  const valoriDi = (a, fattore) => ({ 'Kcal': Math.round(n(a.Kcal) * fattore), 'Proteine (g)': Math.round(n(a['Proteine (g)']) * fattore),
-    'Carboidrati (g)': Math.round(n(a['Carboidrati (g)']) * fattore), 'Grassi (g)': Math.round(n(a['Grassi (g)']) * fattore) });
-  $('#cibo-pasto', main).onclick = e => { pastoScelto = ORDINE_PASTI[(ORDINE_PASTI.indexOf(pastoScelto) + 1) % 4]; e.target.textContent = pastoScelto; };
-  $$('[data-rapido]', main).forEach(b => {
-    b.onclick = () => { const a = alimenti.find(x => x.ID === b.dataset.rapido); aggiungi(a.Nome + (a.Porzione ? ' ' + a.Porzione : ''), valoriDi(a, 1), a); };
-  });
-  $$('[data-aggiungi]', main).forEach(a => {
-    a.onclick = e => { e.preventDefault(); pastoScelto = a.dataset.aggiungi; $('#cibo-pasto', main).textContent = pastoScelto; $('#cibo-testo', main).focus(); };
-  });
-  $('#f-cibo', main).onsubmit = e => {
-    e.preventDefault();
-    const t = $('#cibo-testo', main).value.trim();
-    if (!t) return;
-    // "pasta 100 g": se l'alimento salvato ha porzione "100 g" e qui c'è un'altra quantità, kcal in proporzione.
-    const m = t.match(/^(.*?)\s*(\d+(?:[.,]\d+)?)\s*(g|ml)?$/i);
-    const nome = (m ? m[1] : t).trim();
-    const a = alimenti.find(x => normalizza(x.Nome) === normalizza(nome)) || alimenti.find(x => normalizza(x.Nome) === normalizza(t));
-    if (a) {
-      const q = m && m[2] ? n(m[2]) : 0, porz = n(String(a.Porzione || '').replace(/[^\d.,]/g, ''));
-      aggiungi(t, valoriDi(a, q && porz ? q / porz : 1), a);
-      return;
-    }
-    $('#cibo-nuovo', main).classList.remove('nascosto');
-    $('#n-kcal', main).focus();
-  };
-  $('#n-ok', main).onclick = () => {
-    const t = $('#cibo-testo', main).value.trim();
-    const v = { 'Kcal': n($('#n-kcal', main).value), 'Proteine (g)': n($('#n-p', main).value), 'Carboidrati (g)': n($('#n-c', main).value), 'Grassi (g)': n($('#n-g', main).value) };
-    let al = null;
-    if ($('#n-salva', main).checked) {
-      const m = t.match(/^(.*?)\s*(\d+(?:[.,]\d+)?\s*(?:g|ml))$/i);
-      const id = nuovoId();
-      salva('Alimenti', Object.assign({ 'Nome': m ? m[1].trim() : t, 'Porzione': m ? m[2].replace(/\s+/g, ' ') : '', 'Usi': 0 }, v), id);
-      al = { ID: id, Usi: 0 };
-    }
-    aggiungi(t, v, al);
-  };
-  $$('[data-elimina-pasto]', main).forEach(b => { b.onclick = () => { elimina('Pasti', b.dataset.eliminaPasto); vistaCibo(main, query); }; });
-}
-
-// Piano ────────────────────────────
-
-function vistaPiano(main) {
-  const pi = piano(), p = calcPeso();
-  const obPeso = n(par('Obiettivo peso')), entro = valoreCampo(par('Peso obiettivo entro'), 'date');
-  let ritmo = '';
-  if (p.ultimo && obPeso && entro) {
-    const sett = giorniTra(oggiK(), entro) / 7;
-    if (sett > 0) {
-      const v = (obPeso - p.ultimo.kg) / sett;
-      ritmo = `≈ ${v > 0 ? '+' : ''}${num1.format(v)} kg/settimana · ${Math.abs(v) <= 0.75 ? '<span class="testo-verde">sostenibile</span>' : '<span class="testo-giallo">troppo veloce</span>'}`;
-    }
-  }
-  const o = new Date(), mese = chiave(o).slice(0, 7), giorniMese = new Date(o.getFullYear(), o.getMonth() + 1, 0).getDate();
-  let kMese = 0;
-  for (let d = 1; d <= giorniMese; d++) kMese += obiettivoDel(pi, mese + '-' + pad(d));
-  const media = pi.settimana / 7, mg = macroDel(pi, media);
-  const pctP = Math.round(mg.p * 4 / media * 100), pctG = Math.round(pi.grassiPct), pctC = Math.max(0, 100 - pctP - pctG);
-  const campo = (nome, et, val, tipo) => `<label class="campo-riga">${et}<input type="${tipo || 'text'}" ${tipo ? '' : 'inputmode="decimal"'} data-par="${esc(nome)}" value="${esc(val)}" placeholder="—"></label>`;
-
-  main.innerHTML = `
-    <div class="testata"><h1>Piano</h1><span class="piccolo">si salva nel foglio</span></div>
-    ${schedeCibo('piano')}
-    <div class="carta">
-      <div class="etichetta">Obiettivo</div>
-      <div class="chips">${['dimagrire', 'mantenere', 'massa'].map(x => `<button type="button" class="chip ${pi.obiettivo === x ? 'attivo' : ''}" data-obiettivo="${x}">${x}</button>`).join('')}</div>
-      ${campo('Obiettivo peso', 'Peso oggi ' + (p.ultimo ? num1.format(p.ultimo.kg) : '—') + ' → obiettivo (kg)', par('Obiettivo peso') || '')}
-      ${campo('Peso obiettivo entro', 'Entro', entro, 'date')}
-      <p class="piccolo">${ritmo || 'scrivi obiettivo e data per vedere il ritmo'}</p>
-    </div>
-    <div class="carta" style="margin-top:12px">
-      <div class="budget-testa"><span class="etichetta" style="margin:0">Kcal della settimana</span><strong class="num grande">${Math.round(pi.settimana).toLocaleString('it-IT')} kcal</strong></div>
-      <p class="piccolo">somma dei 7 giorni secondo il tipo · mese: ${Math.round(kMese).toLocaleString('it-IT')} kcal</p>
-      ${campo('Kcal giorno allenamento', '<span class="testo-accento">A</span> giorno di allenamento', pi.kcal.A)}
-      ${campo('Kcal giorno riposo', 'R riposo', pi.kcal.R)}
-      ${campo('Kcal giorno libero', '<span class="testo-giallo">L</span> pasto libero', pi.kcal.L)}
-      <div class="settimana-tipo">${SETTIMANA.map((g, i) => `<div><span class="piccolo">${g.charAt(0)}</span>
-        <button type="button" class="giorno-tipo tipo-${pi.tipi.charAt(i)}" data-giorno="${i}">${pi.tipi.charAt(i)}</button></div>`).join('')}</div>
-      <p class="piccolo">settimana tipo: tocca un giorno per cambiare A → R → L${String(par('Settimana tipo cibo') || '').length === 7 ? '' : ' · ora i giorni A seguono la scheda di allenamento'}</p>
-    </div>
-    <div class="carta" style="margin-top:12px">
-      <div class="etichetta">Macro (% kcal, giorno medio)</div>
-      <div class="barra-macro"><span style="width:${pctP}%;background:#5fd3b0"></span><span style="width:${pctC}%;background:#6ea8ff"></span><span style="width:${pctG}%;background:#ffcf5a"></span></div>
-      <p class="piccolo">■ prot ${mg.p} g · ■ carb ${mg.c} g · ■ grassi ${mg.g} g</p>
-      ${campo('Proteine (g/kg)', 'Proteine (g per kg)', pi.gkg)}
-      ${campo('Grassi (% kcal)', 'Grassi (% delle kcal)', pi.grassiPct)}
-      <p class="piccolo">proteine = g/kg × peso · i carboidrati sono il resto</p>
-    </div>
-    ${cartaBilancio(true)}`;
-  collegaBilancio(main, () => vistaPiano(main));
-
-  $$('[data-obiettivo]', main).forEach(b => { b.onclick = () => { salvaParametri({ 'Cibo obiettivo': b.dataset.obiettivo }, 'Obiettivo: ' + b.dataset.obiettivo); vistaPiano(main); }; });
-  $$('[data-par]', main).forEach(i => { i.onchange = () => { salvaParametri({ [i.dataset.par]: i.value }, 'Salvato'); vistaPiano(main); }; });
-  $$('[data-giorno]', main).forEach(b => {
-    b.onclick = () => {
-      const t = pi.tipi.split(''), i = Number(b.dataset.giorno);
-      t[i] = { A: 'R', R: 'L', L: 'A' }[t[i]];
-      salvaParametri({ 'Settimana tipo cibo': t.join('') }, 'Settimana tipo salvata');
-      vistaPiano(main);
-    };
-  });
-}
-
-// Controlli ────────────────────────────
-
-function vistaControlli(main, query) {
-  const pi = piano(), oggi = oggiK();
-  const mese = (query && query.get('mese')) || oggi.slice(0, 7);
-  const d0 = daChiave(mese + '-01'), giorniMese = new Date(d0.getFullYear(), d0.getMonth() + 1, 0).getDate();
-  const giorni = [];
-  for (let d = 1; d <= giorniMese; d++) {
-    const k = mese + '-' + pad(d), t = totaliPasti(pastiDel(k)), ob = obiettivoDel(pi, k);
-    giorni.push({ k, d, kcal: t.kcal, p: t.p, ob, futuro: k > oggi, vuoto: t.kcal === 0 });
-  }
-  const passati = giorni.filter(g => !g.futuro && !g.vuoto);
-  const kcalMese = passati.reduce((s, g) => s + g.kcal, 0), previste = passati.reduce((s, g) => s + g.ob, 0);
-  const nelRange = passati.filter(g => Math.abs(g.kcal - g.ob) <= g.ob * 0.1).length;
-  const protMedia = passati.length ? passati.reduce((s, g) => s + g.p, 0) / passati.length : 0, protOb = macroDel(pi, pi.settimana / 7).p;
-  // Settimana (unità del piano)
-  const lun = spostaGiorni(oggi, -((daChiave(oggi).getDay() + 6) % 7));
-  let kSett = 0, obSettFinora = 0;
-  for (let i = 0; i < 7; i++) { const k = spostaGiorni(lun, i); if (k <= oggi) { kSett += totaliPasti(pastiDel(k)).kcal; obSettFinora += obiettivoDel(pi, k); } }
-  // Ultimi 30 giorni
-  const ult = [];
-  for (let i = 29; i >= 0; i--) { const k = spostaGiorni(oggi, -i); ult.push({ k, kcal: totaliPasti(pastiDel(k)).kcal, ob: obiettivoDel(pi, k) }); }
-  const pesi = calcPeso().misure.filter(m => m.data >= spostaGiorni(oggi, -30));
-  const perPasto = {};
-  righe('Pasti').filter(p => p.Data >= spostaGiorni(oggi, -30)).forEach(p => { perPasto[p.Pasto || 'altro'] = (perPasto[p.Pasto || 'altro'] || 0) + n(p.Kcal); });
-  const totP = Object.values(perPasto).reduce((a, b) => a + b, 0);
-  const pesante = Object.keys(perPasto).sort((a, b) => perPasto[b] - perPasto[a])[0];
-  // Da migliorare: regole semplici, la prima che vale.
-  const sotto = passati.filter(g => g.p < protOb * 0.9).length;
-  const sopra = passati.filter(g => g.kcal > g.ob * 1.1).length;
-  let consiglio = 'Tutto nel piano: continua così.';
-  if (!passati.length) consiglio = 'Segna i pasti nel Diario: i controlli partono dai giorni con almeno un pasto.';
-  else if (sotto >= passati.length / 2) consiglio = `Proteine sotto obiettivo ${sotto} giorni su ${passati.length}: a colazione +20 g (es. yogurt greco 250 g).`;
-  else if (sopra > nelRange) consiglio = `${sopra} giorni sopra il piano: guarda ${pesante ? 'la ' + pesante.toLowerCase() : 'il pasto più pesante'} (${totP ? Math.round(perPasto[pesante] / totP * 100) : 0}% delle kcal).`;
-  else if (totP && perPasto[pesante] / totP > 0.4) consiglio = `${pesante}: ${Math.round(perPasto[pesante] / totP * 100)}% delle kcal. Spostane un po' a pranzo o allo spuntino.`;
-
-  const colore = g => (g.futuro || g.vuoto ? '' : Math.abs(g.kcal - g.ob) <= g.ob * 0.1 ? 'nel' : g.kcal > g.ob ? 'sopra' : 'sotto');
-  const vuoti = (d0.getDay() + 6) % 7;
-  const W = 340, H = 110, max = Math.max(1, ...ult.map(x => Math.max(x.kcal, x.ob)));
-  const linea = campo => ult.map((x, i) => `${(i * (W / 29)).toFixed(1)},${(H - 8 - (H - 16) * x[campo] / max).toFixed(1)}`).join(' ');
-
-  main.innerHTML = `
-    <div class="testata"><h1>Controlli</h1>${selettoreMese('controlli', mese)}</div>
-    ${schedeCibo('controlli')}
-    <div class="carta"><div class="etichetta">Questa settimana</div>
-      <div class="budget-testa"><span>${Math.round(kSett).toLocaleString('it-IT')} kcal su ${Math.round(obSettFinora).toLocaleString('it-IT')} previste finora</span>
-      <strong class="${Math.abs(kSett - obSettFinora) <= obSettFinora * 0.1 ? 'testo-verde' : 'testo-giallo'}">${kSett > obSettFinora * 1.1 ? 'sopra' : kSett < obSettFinora * 0.9 ? 'sotto' : 'in linea'}</strong></div>
-      <p class="piccolo">obiettivo della settimana ${Math.round(pi.settimana).toLocaleString('it-IT')} kcal · restano ${Math.max(0, Math.round(pi.settimana - kSett)).toLocaleString('it-IT')}</p></div>
-    ${cartaBilancio()}
-    <div class="carta" style="margin-top:12px"><div class="etichetta">${nomeMese(mese)} finora</div>
-      <div class="griglia-3">
-        <div><div class="piccolo">kcal mangiate</div><div class="grande num">${Math.round(kcalMese).toLocaleString('it-IT')}</div><div class="piccolo">di ${Math.round(previste).toLocaleString('it-IT')} previste</div></div>
-        <div><div class="piccolo">giorni nel range</div><div class="grande num testo-verde">${nelRange}/${passati.length}</div><div class="piccolo">±10% dal piano</div></div>
-        <div><div class="piccolo">proteine medie</div><div class="grande num">${Math.round(protMedia)} g</div><div class="piccolo">obiettivo ${protOb}</div></div></div>
-      <div class="calendario">${'<span></span>'.repeat(vuoti)}${giorni.map(g => `<a href="#/cibo?giorno=${g.k}" class="cal ${colore(g)} ${g.k === oggi ? 'oggi' : ''}">${g.d}</a>`).join('')}</div>
-      <p class="piccolo"><span class="quadratino" style="background:var(--verde)"></span>nel piano <span class="quadratino" style="background:var(--giallo)"></span>sopra
-        <span class="quadratino" style="background:var(--accento)"></span>sotto · tocca un giorno = i suoi pasti</p></div>
-    <div class="carta" style="margin-top:12px"><div class="etichetta">Ultimi 30 giorni</div>
-      <p class="piccolo" style="margin:0">━ kcal ╍ piano</p>
-      <svg class="grafico-bollette" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="kcal degli ultimi 30 giorni">
-        <polyline points="${linea('ob')}" fill="none" stroke="var(--giallo)" stroke-width="1.5" stroke-dasharray="4 3"/>
-        <polyline points="${linea('kcal')}" fill="none" stroke="var(--accento)" stroke-width="2"/></svg>
-      <div class="budget-testa"><span>Peso</span><strong class="num">${pesi.length > 1 ? num1.format(pesi[0].kg) + ' → ' + num1.format(pesi[pesi.length - 1].kg) + ' kg' : '—'}</strong></div>
-      <div class="budget-testa"><span>Pasto più "pesante"</span><strong>${pesante && totP ? esc(pesante.toLowerCase()) + ' · ' + Math.round(perPasto[pesante] / totP * 100) + '% delle kcal' : '—'}</strong></div></div>
-    <div class="carta evidenza" style="margin-top:12px"><div class="etichetta testo-giallo">Da migliorare</div><div>${esc(consiglio)}</div></div>`;
-  collegaMese(main);
-  collegaBilancio(main, () => vistaControlli(main, query));
-}
-
-// Dieta ────────────────────────────
-
-function pastoDellOra() {
-  const h = new Date().getHours();
-  return h < 11 ? 'Colazione' : h < 15 ? 'Pranzo' : h < 18 ? 'Spuntino' : 'Cena';
-}
 
 function vistaDieta(main) {
   const pasti = pastiOggi();
@@ -4148,25 +3910,12 @@ function cartaBilancio(soloCalorie) {
         <div><div class="piccolo">l'orologio stima</div><div class="grande num">${c.orologio ? intIt(c.orologio) : '—'}</div><div class="piccolo">${c.differenza != null ? (c.differenza > 0 ? '+' : '') + c.differenza + '%' : ''}</div></div>
         <div><div class="piccolo">ritmo</div><div class="grande num">${c.ritmo > 0 ? '+' : ''}${num1.format(c.ritmo)}</div><div class="piccolo">kg/sett.</div></div></div>
       <div class="proposta">Per <strong>${c.ritmo > 0 ? '+' : ''}${num1.format(c.ritmo)} kg/sett.</strong> il piano diventa <strong>${intIt(c.proposta)}</strong> kcal/sett. (era ${intIt(c.obiettivo)})</div>
-      <button type="button" class="primario" id="applica-piano">✓ applica al piano</button>
-      <p class="piccolo">non cambia niente da solo: le kcal A/R/L si riscalano in proporzione</p></div>`
+      <p class="piccolo">solo un'informazione: per cambiare si usano i gradini del piano</p></div>`
     : `<div class="carta" style="margin-top:12px"><div class="etichetta">Calorie · consumo reale</div>
       <p>Servono ancora <strong>${c.servono}</strong> ${c.servono === 1 ? 'settimana' : 'settimane'} di pasti e pesate (pasti in ≥ 5 giorni, peso ≥ 2 volte a settimana).</p></div>`;
   return h;
 }
 
-function collegaBilancio(main, ridisegna) {
-  const b = $('#applica-piano', main);
-  if (!b) return;
-  b.onclick = () => {
-    const c = dati.fisico.calorie, pi = piano();
-    const f = c.proposta / pi.settimana;
-    const valori = { 'Kcal giorno allenamento': Math.round(pi.kcal.A * f / 10) * 10, 'Kcal giorno riposo': Math.round(pi.kcal.R * f / 10) * 10, 'Kcal giorno libero': Math.round(pi.kcal.L * f / 10) * 10 };
-    salvaParametri(valori, 'Piano aggiornato: ' + intIt(c.proposta) + ' kcal/settimana');
-    c.obiettivo = c.proposta;
-    ridisegna();
-  };
-}
 
 function aggiornaBadgeFuori() {
   const a = $('#nav a[href="#/fuori"]');
