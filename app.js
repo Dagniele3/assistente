@@ -25,7 +25,7 @@ let dati = LS.get('dati', null);
 let coda = LS.get('coda', []);
 let statoSync = { stato: 'idle', ultimo: LS.get('ultimoSync', null), errore: '' };
 
-const SCHEDE = ['Movimenti', 'Scheda', 'Log', 'Scadenze', 'Spesa', 'Pasti', 'Peso', 'Quaderno', 'Bollette', 'Alimenti', 'Salute', 'Attività', 'Uscite', 'Appunti', 'Sezioni appunti', 'Mobilità', 'Diario mobilità'];
+const SCHEDE = ['Movimenti', 'Scheda', 'Log', 'Scadenze', 'Spesa', 'Pasti', 'Peso', 'Quaderno', 'Bollette', 'Alimenti', 'Salute', 'Attività', 'Uscite', 'Appunti', 'Sezioni appunti', 'Mobilità', 'Diario mobilità', 'Giorni'];
 // v11: le righe degli Appunti si inviano solo allo script v11 (quello vecchio le scarterebbe): fino ad allora restano in coda.
 const SCHEDE_V11 = ['Appunti', 'Sezioni appunti'];
 function script11() { return Number((dati && dati.versione) || 0) >= 11; }
@@ -90,6 +90,7 @@ function toast(msg) {
 
 function applicaLocale(op) {
   if (op.tipo === 'quaderno') return;
+  giorniCambiati();   // v19
   const elenco = dati.schede[op.scheda] || (dati.schede[op.scheda] = []);
   const i = elenco.findIndex(r => r.ID === op.id);
   if (op.tipo === 'elimina') { if (i >= 0) elenco.splice(i, 1); return; }
@@ -165,7 +166,9 @@ async function sincronizza() {
     const fresco = await api('dati');
     dati = { schede: fresco.schede, categorie: fresco.categorie, parametri: fresco.parametri, casa: fresco.casa, fisico: fresco.fisico, server: fresco.server, versione: fresco.versione, batteria: fresco.batteria,
       piuRichiesti: fresco.piuRichiesti || [],   // v15.2: "Più richiesti" della Spesa (script 13)
+      postaNuove: fresco.postaNuove == null ? null : fresco.postaNuove,   // v19: Home
       importMovimenti: fresco.importMovimenti || null };   // v18 (W4): ultimo import per Finanze › Dati
+    giorniCambiati();
     coda.forEach(applicaLocale); // modifiche fatte durante l'invio
     LS.set('dati', dati);
     statoSync.ultimo = new Date().toISOString();
@@ -320,26 +323,6 @@ function calcScadenze() {
 
 const GIORNI = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'];
 
-function calcAllenamento() {
-  const oggi = new Date();
-  const k = chiave(oggi);
-  const giornoOggi = normalizza(GIORNI[oggi.getDay()]);
-  const scheda = righe('Scheda');
-  const eserciziOggi = scheda.filter(e => normalizza(e.Giorno) === giornoOggi);
-  const lun = chiave(new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate() - ((oggi.getDay() + 6) % 7)));
-  const giorniFatti = {};
-  let fattoOggi = false;
-  righe('Log').forEach(l => {
-    if (!l.Data) return;
-    if (l.Data === k) fattoOggi = true;
-    if (l.Data >= lun && l.Data <= k) giorniFatti[l.Data] = true;
-  });
-  const giorniScheda = {};
-  scheda.forEach(e => { if (e.Giorno) giorniScheda[normalizza(e.Giorno)] = true; });
-  const obiettivo = numPar('Allenamenti a settimana (obiettivo)', Object.keys(giorniScheda).length);
-  return { stato: fattoOggi ? 'fatto' : eserciziOggi.length ? 'da fare' : 'riposo', eserciziOggi, settimana: Object.keys(giorniFatti).length, obiettivo };
-}
-
 function calcPeso() {
   const misure = righe('Peso').filter(p => p.Data && n(p['Peso (kg)']) > 0)
     .map(p => ({ data: p.Data, kg: n(p['Peso (kg)']), id: p.ID }))
@@ -413,48 +396,6 @@ function apriRapidoOvunque() {
 }
 
 // ───────────────────────── Viste ─────────────────────────
-
-function vistaHome(main) {
-  const f = calcFinanze(), s = calcScadenze(), a = calcAllenamento(), p = calcPeso();
-  const daComprare = righe('Spesa').filter(x => x.Articolo && x.Preso !== true && inSpesa(x)).length;   // v15.2: solo la Spesa
-  const pasti = pastiOggi();
-  const pall = st => '<span class="pallino ' + (st === 'neutro' ? '' : st) + '"></span>';
-  main.innerHTML = `
-    <h1>Oggi, ${esc(new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }))}</h1>
-    <div class="griglia">
-      <a class="carta ${f.avviso ? 'avviso' : ''}" href="#/finanze">
-        <div class="etichetta">Finanze ${pall(f.stato)}</div>
-        <div class="grande num">${euro0.format(f.speso)}${f.budget ? ' <span class="piccolo">/ ' + euro0.format(f.budget) + '</span>' : ''}</div>
-        <div class="riga2">Proiezione ${euro0.format(f.proiezione)}${f.avviso ? ' · <span class="testo-rosso">occhio</span>' : ''}</div>
-      </a>
-      <a class="carta" href="#/scadenze">
-        <div class="etichetta">Scadenze ${pall(s.scadute ? 'rosso' : s.inScadenza ? 'giallo' : 'verde')}</div>
-        <div class="grande">${s.prossima ? esc(s.prossima.Titolo) : 'Nessuna'}</div>
-        <div class="riga2">${s.prossima ? testoGiorni(s.prossima.giorni) + ' · ' : ''}${s.inScadenza} entro ${s.entro} giorni</div>
-      </a>
-      <a class="carta" href="#/spesa">
-        <div class="etichetta">Spesa</div>
-        <div class="grande num">${daComprare}</div>
-        <div class="riga2">da comprare</div>
-      </a>
-      <a class="carta" href="#/allenamento">
-        <div class="etichetta">Allenamento ${pall(a.stato === 'fatto' ? 'verde' : a.stato === 'da fare' ? 'giallo' : 'neutro')}</div>
-        <div class="grande">Oggi: ${esc(a.stato)}</div>
-        <div class="riga2">Settimana ${a.settimana}${a.obiettivo ? '/' + a.obiettivo : ''}</div>
-      </a>
-      <a class="carta" href="#/dieta">
-        <div class="etichetta">Dieta</div>
-        <div class="grande num">${pasti.length} ${pasti.length === 1 ? 'pasto' : 'pasti'}</div>
-        <div class="riga2">${pasti.length ? esc(pasti.map(x => x.Pasto).join(', ')) : 'registrati oggi'}</div>
-      </a>
-      <a class="carta" href="#/peso">
-        <div class="etichetta">Peso</div>
-        <div class="grande num">${p.ultimo ? num1.format(p.ultimo.kg) + ' kg' : '—'}</div>
-        <div class="riga2">${p.var30 == null ? 'variazione 30 giorni: —' : (p.var30 <= 0 ? '↓ ' : '↑ ') + num1.format(Math.abs(p.var30)) + ' kg in 30 giorni'}</div>
-      </a>
-    </div>
-    <p class="piccolo" style="margin-top:24px"><a href="#/impostazioni">Impostazioni</a></p>`;
-}
 
 function testoGiorni(g) {
   if (g < 0) return '<span class="testo-rosso">scaduta da ' + -g + (g === -1 ? ' giorno' : ' giorni') + '</span>';
@@ -1773,6 +1714,7 @@ function nomeValido(s) { return s && !/[|:,☑]/.test(s) && !/^[=+\-@]/.test(s) 
 function vistaSpesa(main) {
   const st = statoListe, liste = elencoListe();
   if (st.aperta !== LISTA_SPESA && !liste.some(l => l.nome === st.aperta)) st.aperta = LISTA_SPESA;
+  LS.set('listaAperta', st.aperta);   // v19: "lista attiva" della Home
   const lista = st.aperta === LISTA_SPESA ? { nome: LISTA_SPESA, gruppo: '', prepara: false } : liste.find(l => l.nome === st.aperta);
   const gruppi = [];
   liste.forEach(l => { if (gruppi.indexOf(l.gruppo) < 0) gruppi.push(l.gruppo); });
@@ -1961,8 +1903,6 @@ function routineDiOggi(d) {
 function idDiarioMob(k, routine) { return 'MOB-' + k + '-' + normalizza(routine); }
 function rigaDiario(k, routine) { return righe('Diario mobilità').find(x => x.ID === idDiarioMob(k, routine) || (String(x.Data).slice(0, 10) === k && normalizza(x.Routine) === normalizza(routine))); }
 function completa(r) { return !!r && (r.Completa === true || r.Completa === 'true'); }
-/** Giorno con Breve o Lunga completa (il Riscaldamento non conta). */
-function mobFatta(k) { return completa(rigaDiario(k, 'Breve')) || completa(rigaDiario(k, 'Lunga')); }
 function minutiRoutine(v) {
   return Math.round(v.reduce((t, x) => {
     const u = String(x['Unità'] || 'rip'), lati = /\/lato/.test(u) ? 2 : 1;
@@ -2232,6 +2172,8 @@ function eserciziDel(giorno) {
 function logDel(k, esercizio) {
   return righe('Log').filter(l => l.Data === k && (!esercizio || normalizza(l.Esercizio) === normalizza(esercizio)));
 }
+/** v19: salta/annulla e spunte scrivono sul giorno scelto se è passato, altrimenti su oggi. */
+function giornoLog(k) { return k < oggiK() ? k : oggiK(); }
 /** Serie fatte oggi per un esercizio: righe di Log con il loro "Serie" (le righe del tablet valgono tutte le serie). */
 function serieFatte(k, esercizio) { return logDel(k, esercizio).reduce((s, l) => s + Math.max(1, n(l.Serie)), 0); }
 function oggiGiorno() { return SETTIMANA[(new Date().getDay() + 6) % 7]; }
@@ -2266,17 +2208,16 @@ function tickTimer() {
 }
 
 function vistaAllenamento(main) {
-  const k = oggiK(), giorno = oggiGiorno(), es = eserciziDel(giorno);
+  const sel = giornoScelto(), k = giornoLog(sel), giorno = SETTIMANA[(daChiave(sel).getDay() + 6) % 7], es = eserciziDel(giorno);   // v19: il giorno scelto nella griglia
   const nomeScheda = par('Nome scheda') || '', rec = numPar('Recupero (s)', 90);
   if (!timerWeb.durata) timerWeb.durata = rec;
   const inizio = valoreCampo(par('Inizio scheda'), 'date'), settimane = numPar('Settimane scheda', 0);
   const settN = inizio ? Math.floor(giorniTra(inizio, k) / 7) + 1 : 0;
-  const fatti = es.filter(e => serieFatte(k, e.Esercizio) >= Math.max(1, n(e.Serie)));
-  const corrente = es.find(e => serieFatte(k, e.Esercizio) < Math.max(1, n(e.Serie)));
-  const finito = logDel(k, FINITO_WEB).length > 0;
+  const fatti = es.filter(e => statoEsercizio(k, e.Esercizio, e.Serie).fatto);
+  const corrente = es.find(e => { const s = statoEsercizio(k, e.Esercizio, e.Serie); return !s.fatto && !s.saltato; });
   const gruppo = es.length ? (es[0].Allenamento || '') : '';
   const ultimoKg = nome => {
-    const l = righe('Log').filter(x => normalizza(x.Esercizio) === normalizza(nome) && n(x['Peso (kg)']) > 0).sort((a, b) => (a.Data < b.Data ? 1 : -1))[0];
+    const l = logCheConta().filter(x => normalizza(x.Esercizio) === normalizza(nome) && n(x['Peso (kg)']) > 0).sort((a, b) => (a.Data < b.Data ? 1 : -1))[0];
     return l ? n(l['Peso (kg)']) : 0;
   };
 
@@ -2296,15 +2237,19 @@ function vistaAllenamento(main) {
   main.innerHTML = `
     <div class="testata"><h1>Allenamento</h1><span class="piccolo">${dataBreve(k)}</span></div>
     ${schedeAll('allenamento')}
+    ${grigliaSettimana()}
     ${es.length ? riquadroRiscaldamento() : ''}
-    <div class="carta"><div class="etichetta">Oggi${gruppo ? ' · ' + esc(gruppo) : es.length ? '' : ' · riposo'}</div>
+    <div class="carta"><div class="etichetta">${sel === oggiK() ? 'Oggi' : esc(dataBreve(sel))}${gruppo ? ' · ' + esc(gruppo) : es.length ? '' : ' · riposo'}</div>
       ${nomeScheda || settN ? `<p class="piccolo" style="margin:0 0 4px">${nomeScheda ? 'scheda "' + esc(nomeScheda) + '"' : ''}${settN > 0 ? ' · settimana ' + settN + (settimane ? ' di ' + settimane : '') : ''}${es.length ? ' · ' + fatti.length + ' di ' + es.length + ' fatti' : ''}</p>` : ''}
       <ul class="elenco">${es.length ? es.map(e => {
-        const s = serieFatte(k, e.Esercizio), tot = Math.max(1, n(e.Serie)), ok = s >= tot;
-        return `<li class="${ok ? 'fatto' : ''}"><input type="checkbox" data-spunta="${esc(e.ID)}" ${ok ? 'checked' : ''} aria-label="Fatto">
+        const se = statoEsercizio(k, e.Esercizio, e.Serie), s = se.serie, tot = Math.max(1, n(e.Serie)), ok = se.fatto;
+        return `<li class="${ok ? 'fatto' : se.saltato ? 'saltato' : ''}"><input type="checkbox" data-spunta="${esc(e.ID)}" ${ok ? 'checked' : ''} aria-label="Fatto">
           <div class="corpo">${esc(e.Esercizio)}${s && !ok ? ' <span class="piccolo">' + s + '/' + tot + '</span>' : ''}</div>
-          <div class="num piccolo">${esc(e.Serie)}×${esc(e.Ripetizioni)}${e['Unità'] && e['Unità'] !== 'rip' ? ' ' + esc(e['Unità']) : ''} <strong>${n(e['Peso previsto (kg)']) ? esc(e['Peso previsto (kg)']) + ' kg' : ''}</strong></div></li>`;
-      }).join('') : `<li class="vuoto">${righe('Scheda').some(e => String(e.Esercizio || '').trim()) ? 'Oggi riposo.' : 'Nessuna scheda: creala in <a href="#/scheda">Scheda</a>.'}</li>`}</ul></div>
+          <div class="num piccolo">${esc(e.Serie)}×${esc(e.Ripetizioni)}${e['Unità'] && e['Unità'] !== 'rip' ? ' ' + esc(e['Unità']) : ''} <strong>${n(e['Peso previsto (kg)']) ? esc(e['Peso previsto (kg)']) + ' kg' : ''}</strong></div>
+          ${ok ? '' : `<button type="button" class="piccolo-b salta-es" data-salta="${esc(e.ID)}">${se.saltato ? '– saltato' : 'salta'}</button>`}</li>`;
+      }).join('') : `<li class="vuoto">${righe('Scheda').some(e => String(e.Esercizio || '').trim()) ? (sel === oggiK() ? 'Oggi riposo.' : 'Riposo.') : 'Nessuna scheda: creala in <a href="#/scheda">Scheda</a>.'}</li>`}</ul></div>
+    ${sel > oggiK() ? '<p class="piccolo testo-giallo">⚠ se lo fai oggi le serie vanno nel Log con la data di oggi</p>' : sel < oggiK() ? '<p class="piccolo">le modifiche vanno nel Log con la data di ' + esc(dataBreve(sel)) + '</p>' : ''}
+    ${giornoSpento(sel) ? '<p class="piccolo testo-giallo">giorno segnato non fatto: i dati restano ma non contano</p>' : ''}
     ${serieHtml}
     <div class="carta timer-carta" id="timer-carta" style="margin-top:12px">
       <div class="etichetta testo-giallo" style="justify-content:center">Recupero</div>
@@ -2315,7 +2260,6 @@ function vistaAllenamento(main) {
         <button type="button" class="chip" id="t-pausa">❚❚</button></div>
       <p class="piccolo" style="text-align:center">parte da solo quando segni una serie · vibra alla fine</p></div>
     <div class="azioni" style="justify-content:center">
-      <button class="primario" type="button" id="all-finito">${finito ? 'Allenamento finito ✓' : 'Allenamento finito'}</button>
       <button type="button" id="all-timer">⏱ solo timer</button></div>`;
 
   tickTimer();
@@ -2329,11 +2273,14 @@ function vistaAllenamento(main) {
   $('#all-timer', main).onclick = () => avviaTimer(timerWeb.durata || rec);
   const ra = $('#risc-avvia', main);
   if (ra) ra.onclick = () => apriGuidata('Riscaldamento', main);   // v16
-  $('#all-finito', main).onclick = () => {
-    if (!finito) salva('Log', { 'Data': k, 'Esercizio': FINITO_WEB, 'Note': 'dalla web app' });
-    toast('Allenamento segnato come fatto');
-    vistaAllenamento(main);
-  };
+  collegaGriglia(main, () => { const y = window.scrollY; vistaAllenamento(main); window.scrollTo(0, y); });   // v19
+  $$('[data-salta]', main).forEach(b => {
+    b.onclick = () => {
+      const e = es.find(x => x.ID === b.dataset.salta);
+      segnaGiorno(k, 'saltato', !statoEsercizio(k, e.Esercizio, e.Serie).saltato, e.Esercizio);
+      vistaAllenamento(main);
+    };
+  });
   $$('[data-spunta]', main).forEach(cb => {
     cb.onchange = () => {
       const e = es.find(x => x.ID === cb.dataset.spunta);
@@ -2442,12 +2389,12 @@ function vistaScheda(main, query) {
 
 function vistaProgressi(main, query) {
   const oggi = oggiK(), lun = spostaGiorni(oggi, -((daChiave(oggi).getDay() + 6) % 7));
-  const log = righe('Log').filter(l => l.Data && l.Esercizio);
+  const log = logCheConta().filter(l => l.Esercizio);   // v19: senza i giorni spenti a mano
   const obiettivo = numPar('Allenamenti a settimana (obiettivo)', new Set(righe('Scheda').filter(e => e.Esercizio).map(e => normalizza(e.Giorno))).size || 3);
   // v8: contano anche le sessioni dell'orologio (corsa, escursione, palestra…), senza segnarle a mano.
   const sess = sessioniOrologioWeb();
-  const giornoFatto = k => log.some(l => l.Data === k) || sess.some(s => s.data === k);
-  const cardio = k => log.some(l => l.Data === k && /corsa|bici|cammin|montagn|nuoto|cardio/i.test(l.Esercizio)) || sess.some(s => s.data === k && s.cardio);
+  const giornoFatto = k => statoGiorno(k).fatto;
+  const cardio = k => !giornoSpento(k) && (log.some(l => l.Data === k && /corsa|bici|cammin|montagn|nuoto|cardio/i.test(l.Esercizio)) || sess.some(s => s.data === k && s.cardio));
   // Costanza: ultime 4 settimane.
   let fatti = 0, pianificate = 0, eseguite = 0;
   const celle = [];

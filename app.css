@@ -973,3 +973,48 @@ html.tel-scala { zoom: .88; }
 .mutuo-sim-scelte { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0; }
 .mutuo-sim-scelte > div { border: 1px solid var(--bordo); border-radius: 12px; padding: 10px 12px; }
 @media (max-width: 600px) { .mutuo-sim-scelte { grid-template-columns: 1fr; } }
+
+/* ── v19: griglia della settimana e Home ── */
+.sett { margin-bottom: 12px; }
+.sett-testa { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.sett-testa > div { flex: 1; text-align: center; }
+.sett-griglia { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.sett-g { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 6px 2px; border-radius: 12px; border: 2px solid transparent; cursor: pointer; min-width: 0; }
+.sett-g.scelto { border-color: var(--accento); background: rgba(138, 180, 248, .08); }
+.sett-nome { font-size: 14px; color: var(--testo-2); }
+.sett-g.oggi .sett-nome { color: var(--accento); font-weight: 700; }
+.sett-a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; width: 48px; height: 48px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid #6b7683; background: none; color: var(--testo); font-size: 15px; font-weight: 700; }
+.sett-a.riposo { font-size: 11px; font-weight: 400; color: var(--testo-2); }
+.sett-g.oggi .sett-a:not(.fatto) { border-color: var(--accento); }
+.sett-a.fatto { background: var(--verde); border-color: var(--verde); color: #10261a; }
+.sett-a i { display: block; font-style: normal; font-size: 12px; line-height: 1; }
+.sett-m { min-height: 30px; min-width: 40px; padding: 0 6px; border-radius: 15px; border: 2px solid #6b7683; background: none; color: var(--testo-2); font-size: 13px; font-weight: 700; }
+.sett-m.fatto { background: var(--verde); border-color: var(--verde); color: #10261a; }
+.sett-g.futuro { opacity: .6; }
+.salta-es { min-height: 34px; padding: 2px 10px; margin-left: 8px; color: var(--testo-2); }
+li.saltato .corpo { color: var(--testo-2); }
+.home-testa { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.home-testa h1 { margin: 4px 0 0; font-size: 30px; }
+#home-meteo { text-align: right; padding-top: 6px; }
+#home-meteo strong { font-size: 26px; }
+.home-kpi { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.home-kpi .carta { color: var(--testo); min-width: 0; }
+.home-kpi .grande { overflow-wrap: anywhere; }
+.home-kpi .grande small { font-size: 18px; font-weight: 400; }
+.home-riga { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--bordo); }
+.home-riga > span:first-child { width: 92px; flex: none; }
+.home-riga svg, .home-q, .home-vuoto { flex: 1; min-width: 0; max-width: 460px; height: 40px; }
+.home-riga strong { margin-left: auto; white-space: nowrap; }
+.home-q { display: flex; justify-content: space-between; font-size: 12px; color: var(--testo-2); text-align: center; }
+.home-q i { display: block; width: 24px; height: 24px; border: 2px solid #6b7683; border-radius: 6px; font: 700 14px/20px system-ui; color: #10261a; }
+.home-q i.oggi { border-color: var(--accento); border-width: 3px; line-height: 18px; }
+.home-q i.fatto { background: var(--verde); border-color: var(--verde); }
+.home-frase { font-weight: 600; padding-top: 12px; }
+.home-guarda { padding: 2px 16px; }
+.home-voce { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; color: var(--testo); border-bottom: 1px solid var(--bordo); }
+.home-voce:last-child { border: 0; }
+.home-voce strong { display: block; }
+.home-voce > span:last-child { white-space: nowrap; }
+@media (min-width: 800px) { .home-kpi { grid-template-columns: repeat(4, 1fr); } }
+/* v19: link negli Appunti */
+.ed-testo a { color: #5b9cf5; text-decoration: underline; cursor: pointer; }

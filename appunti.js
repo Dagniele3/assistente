@@ -1759,8 +1759,9 @@ function apPercorso(c, p) {
 /** Disegna gli elementi (tratti e foto; le caselle di testo solo se conTesto) che toccano il riquadro visibile. */
 function apDisegnaElementi(c, pagina, v, conTesto) {
   const foto = pagina.foto || {};
-  (pagina.el || []).forEach(e => {
-    if (e.t === 'testo' && !conTesto) return;
+  // v19: sempre foto sotto, poi i tratti, poi il testo (uguale su schermo, miniature e immagini)
+  const el = pagina.el || [];
+  el.filter(e => e.t === 'foto').concat(el.filter(e => e.t === 'tratto'), conTesto ? el.filter(e => e.t === 'testo') : []).forEach(e => {
     const b = e.t === 'testo' ? { x0: e.x, y0: e.y, x1: e.x + e.w, y1: e.y + (e._h || apAltezzaTesto(c, e)) } : apRiquadro(e);
     if (b.x1 < v.x0 || b.x0 > v.x1 || b.y1 < v.y0 || b.y0 > v.y1) return;
     if (e.t === 'tratto') apTratto(c, e);
@@ -1802,6 +1803,7 @@ function apBlocchiTesto(e) {
     if (tag === 'B' || tag === 'STRONG') s2.b = true;
     if (tag === 'I' || tag === 'EM') s2.i = true;
     if (tag === 'U') s2.u = true;
+    if (tag === 'A') { s2.u = true; s2.c = '#5b9cf5'; }   // v19: link
     if (tag === 'FONT' && nodo.getAttribute('color')) s2.c = nodo.getAttribute('color');
     if (tag === 'MARK') s2.bg = '#fdd66380';
     const sty = nodo.style;
@@ -2481,9 +2483,9 @@ function creaEditor(box, pagina, opz) {
   function disegnaVisibili(c, v) {
     const foto = ed.pagina.foto || {};
     const el = ed.pagina.el;
-    visibili(v.y0, v.y1).forEach(i => {
+    const vis = visibili(v.y0, v.y1);
+    vis.filter(i => el[i].t === 'foto').concat(vis.filter(i => el[i].t === 'tratto')).forEach(i => {   // v19: foto sotto i tratti
       const e = el[i];
-      if (e.t === 'testo') return;
       const b = apRiquadro(e);
       if (b.x1 < v.x0 || b.x0 > v.x1 || b.y1 < v.y0 || b.y0 > v.y1) return;
       if (e.t === 'tratto') apTratto(c, e);
@@ -2673,6 +2675,7 @@ function creaEditor(box, pagina, opz) {
     d.addEventListener('focus', () => { primaHtml = istantanea(); g.classList.add('attivo'); barraTesto.hidden = false; aggiornaBarraTesto(); inUso = true; });
     d.addEventListener('blur', () => {
       g.classList.remove('attivo'); inUso = false;
+      apFaiLink(d);   // v19
       setTimeout(() => { if (!strato.querySelector('.ed-testo:focus')) barraTesto.hidden = ed.strumento !== 'testo'; }, 150);
       const html = htmlPulito(d);
       if (!d.textContent.trim() && !/<li|<img/.test(html)) {
@@ -2687,7 +2690,12 @@ function creaEditor(box, pagina, opz) {
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); d.blur(); annulla(); }
       if (ev.key === 'Escape') d.blur();
     });
+    let avevaFuoco = false;
+    d.addEventListener('pointerdown', () => { avevaFuoco = document.activeElement === d; }, true);
     d.addEventListener('click', ev => {
+      // v19: link = si apre; mentre si scrive nella casella solo con Ctrl
+      const l = ev.target.closest('a[href]');
+      if (l) { ev.preventDefault(); if (!avevaFuoco || ev.ctrlKey || ev.metaKey) { d.blur(); apApriLink(l.getAttribute('href')); } return; }
       // casella da spuntare: tocco a sinistra della riga
       const li = ev.target.closest('ul.ed-spunta > li');
       if (li && ev.clientX - li.getBoundingClientRect().left < 0) { li.classList.toggle('fatto'); e.html = htmlPulito(d); cambiato(); }
@@ -2829,6 +2837,19 @@ function creaEditor(box, pagina, opz) {
     barra.style.left = Math.max(4, Math.min(W - barra.offsetWidth - 4, sx)) + 'px';
     barra.style.top = Math.max(4, Math.min(H - barra.offsetHeight - 4, sy)) + 'px';
   }
+  /** v19: con una foto si muovono (e si ridimensionano) anche i tratti e le caselle col centro dentro; la selezione torna com'era alla fine. */
+  let selPrima = null;
+  function prendiSegni() {
+    selPrima = ed.sel.slice();
+    const foto = ed.sel.map(elDi).filter(e => e && e.t === 'foto');
+    if (!foto.length) return;
+    ed.pagina.el.forEach(e => {
+      if (e.t === 'foto' || ed.sel.indexOf(e.id) >= 0) return;
+      const q = e.t === 'testo' ? { x0: e.x, y0: e.y, x1: e.x + e.w, y1: e.y + (e._h || 40) } : apRiquadro(e), cx = (q.x0 + q.x1) / 2, cy = (q.y0 + q.y1) / 2;
+      if (foto.some(f => cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h)) ed.sel.push(e.id);
+    });
+  }
+  function lasciaSegni() { if (selPrima) { ed.sel = selPrima; selPrima = null; } }
   function azioneSel(a) {
     if (!ed.sel.length) return;
     if (a === 'elimina') { prima(); ed.pagina.el = ed.pagina.el.filter(e => ed.sel.indexOf(e.id) < 0); ed.sel = []; montaTesti(); ridisegna(); cambiato(); }
@@ -2843,6 +2864,8 @@ function creaEditor(box, pagina, opz) {
       const el = ed.sel.map(id => { const c = JSON.parse(JSON.stringify(elDi(id))); trasla(c, -(b.x0 + 6), -(b.y0 + 6)); return c; });
       el.forEach(e => { if (e.t === 'foto' && ed.pagina.foto[e.f]) foto[e.f] = ed.pagina.foto[e.f]; });
       apCopiati = { el, foto };
+      // v19: negli appunti del sistema va un segno, così Ctrl+V non incolla un'immagine copiata prima
+      try { navigator.clipboard.writeText('Assistente: elementi copiati').catch(() => {}); } catch (e) { /* niente */ }
       if (!LS.set('apCopiati', apCopiati)) try { localStorage.removeItem('apCopiati'); } catch (e) { /* niente */ }
       toast('Copiato. Per incollare: ➰ lazo, tocca un punto vuoto (anche in un\'altra pagina) e premi «Incolla qui» · Ctrl+V');
     }
@@ -2925,9 +2948,12 @@ function creaEditor(box, pagina, opz) {
       return dentroPoligono(e.x + e.w / 2, e.y + h / 2, poli);
     }).map(e => e.id);
   }
-  function elementoIn(p) {
+  /** Elemento sotto il punto, come si vede: prima testo e tratti, poi le foto (v19). */
+  function elementoIn(p) { return elementoTra(p, e => e.t === 'testo') || elementoTra(p, e => e.t === 'tratto') || elementoTra(p, e => e.t === 'foto'); }
+  function elementoTra(p, quali) {
     for (let i = ed.pagina.el.length - 1; i >= 0; i--) {
       const e = ed.pagina.el[i];
+      if (!quali(e)) continue;
       const b = e.t === 'testo' ? { x0: e.x, y0: e.y, x1: e.x + e.w, y1: e.y + (e._h || 40) } : apRiquadro(e);
       if (p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1) {
         if (e.t !== 'tratto') return e;
@@ -3050,6 +3076,7 @@ function creaEditor(box, pagina, opz) {
       if (!tieni) { ripristina(ed.storia.pop()); montaTesti(); }
       else if (a.cambio || a.mosso || a.dy || a.tipo === 'ridim') cambiato();
       else ed.storia.pop();
+      lasciaSegni();   // v19
     }
     ridisegna();
     return a;
@@ -3129,8 +3156,8 @@ function creaEditor(box, pagina, opz) {
     } else if (str === 'lazo') {
       const b = riquadroSel();
       const man = ev.target.closest('.ed-maniglia');
-      if (b && man) { prima(ed.sel); azione = { tipo: 'ridim', p0: p, b, orig: ed.sel.map(id => JSON.parse(JSON.stringify(elDi(id)))) }; }
-      else if (b && p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1) { prima(ed.sel); azione = { tipo: 'muovi', p0: p, ultimo: p, mosso: false }; }
+      if (b && man) { prendiSegni(); prima(ed.sel); azione = { tipo: 'ridim', p0: p, b, orig: ed.sel.map(id => JSON.parse(JSON.stringify(elDi(id)))) }; }
+      else if (b && p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1) { prendiSegni(); prima(ed.sel); azione = { tipo: 'muovi', p0: p, ultimo: p, mosso: false }; }
       else azione = { tipo: 'lazo', poli: [p.x, p.y], p0: p };
     } else if (str === 'testo') {
       azione = { tipo: 'testo', p0: p, c0: { x: ev.clientX, y: ev.clientY } };
@@ -3270,7 +3297,9 @@ function creaEditor(box, pagina, opz) {
     } else if (a.tipo === 'gomma' || a.tipo === 'gommaArea') {
       if (a.cambio) cambiato(); else ed.storia.pop();
     } else if (a.tipo === 'lazo') {
-      if (a.poli.length < 8) {
+      const l = a.poli.length < 8 && ev.type === 'pointerup' ? linkIn(ev.clientX, ev.clientY) : '';
+      if (l) apApriLink(l);
+      else if (a.poli.length < 8) {
         const e = elementoIn(a.p0), cerano = ed.sel.length;
         ed.sel = e ? [e.id] : [];
         if (!e && !cerano && ev.type === 'pointerup') barraIncolla(a.p0, ev.clientX, ev.clientY);
@@ -3278,9 +3307,10 @@ function creaEditor(box, pagina, opz) {
       ridisegna();
     } else if (a.tipo === 'muovi') {
       if (a.mosso) { ed.sel.forEach(id => arrotonda(elDi(id))); cambiato(); } else ed.storia.pop();
+      lasciaSegni();   // v19
       ed.muta = true;
       ridisegna();
-    } else if (a.tipo === 'ridim') { ed.sel.forEach(id => arrotonda(elDi(id))); montaTesti(); ridisegna(); cambiato(); }
+    } else if (a.tipo === 'ridim') { ed.sel.forEach(id => arrotonda(elDi(id))); lasciaSegni(); montaTesti(); ridisegna(); cambiato(); }
     else if (a.tipo === 'testo') {
       const e = elementoIn(a.p0);
       if (!(e && e.t === 'testo')) nuovoTesto(a.p0.x, a.p0.y);
@@ -3291,10 +3321,17 @@ function creaEditor(box, pagina, opz) {
   vista.addEventListener('pointercancel', fineBis);
   vista.addEventListener('contextmenu', ev => ev.preventDefault());
 
+  /** v19: link sotto il punto dello schermo (non se è dentro la casella in cui si sta scrivendo). */
+  function linkIn(cx, cy) {
+    const a = $$('.ed-testo a[href]', strato).find(x => !x.closest('.ed-testo:focus') && Array.from(x.getClientRects()).some(q => cx >= q.left - 3 && cx <= q.right + 3 && cy >= q.top - 3 && cy <= q.bottom + 3));
+    return a ? a.getAttribute('href') : '';
+  }
   /** Tocco breve: spunta una casella o (in modalità testo, col dito) crea una casella di testo. */
   function tocco(ev, daPenna) {
     const cx = ev.clientX, cy = ev.clientY;
-    const li = $$('ul.ed-spunta > li', strato).find(x => { const r = x.getBoundingClientRect(); return cy >= r.top && cy <= r.bottom && cx >= r.left - 34 * ed.v.z && cx <= r.left + 4; });
+    const l = linkIn(cx, cy);
+    if (l) { apApriLink(l); return true; }
+    const li = $$('ul.ed-spunta > li', strato).find(x => { const r = x.getBoundingClientRect(); return cy >= r.top && cy <= r.bottom && cx >= r.left - 44 * ed.v.z && cx <= r.left + 8 * ed.v.z; });
     if (li && !opz.soloLettura) {
       const g = li.closest('.ed-guscio-testo'), e = g && elDi(g.dataset.id);
       if (e) { prima(); li.classList.toggle('fatto'); e.html = htmlPulito(g.querySelector('.ed-testo')); cambiato(); return true; }
@@ -3392,7 +3429,6 @@ function creaEditor(box, pagina, opz) {
     else if ((ev.ctrlKey || ev.metaKey) && k === 'y') { ev.preventDefault(); ripeti(); }
     else if ((k === 'delete' || k === 'backspace') && ed.sel.length) { ev.preventDefault(); azioneSel('elimina'); }
     else if ((ev.ctrlKey || ev.metaKey) && k === 'c' && ed.sel.length) { ev.preventDefault(); azioneSel('copia'); }
-    else if ((ev.ctrlKey || ev.metaKey) && k === 'v' && apLeggiCopiati()) { ev.preventDefault(); incolla(Math.round(ed.v.x + 40 / ed.v.z), Math.round(ed.v.y + 40 / ed.v.z)); }
     else if (!ev.ctrlKey && !ev.metaKey && !ev.altKey) {
       const m = { p: 'penna', e: 'evid', t: 'testo', l: 'lazo', g: 'gomma' }[k];
       if (m) scegliStrumento(m);
@@ -3627,7 +3663,10 @@ function creaEditor(box, pagina, opz) {
   $('#ed-file', box).onchange = ev => {
     const f = ev.target.files[0];
     ev.target.value = '';
-    if (!f) return;
+    if (f) mettiFoto(f);
+  };
+  /** Foto scelta o incollata: entra in alto a sinistra di quello che si vede, già selezionata. */
+  function mettiFoto(f) {
     apRiduciFoto(f).then(r => {
       const k = 'f' + nid();
       ed.pagina.foto[k] = r.url;
@@ -3639,9 +3678,32 @@ function creaEditor(box, pagina, opz) {
       ed.sel = [ed.pagina.el[ed.pagina.el.length - 1].id];
       ridisegna(); cambiato();
     }).catch(() => toast('Foto non leggibile'));
-  };
+  }
+  // v19: Ctrl+V. Immagine = foto nella pagina (anche con una casella attiva); testo in una casella = ripulito, con i link;
+  // testo fuori = casella nuova; se l'ultima copia è del lazo, incolla quegli elementi.
+  function suIncolla(ev) {
+    if (opz.soloLettura || !box.isConnected || !ev.clipboardData) return;
+    const att = document.activeElement, d = att && att.closest && att.closest('.ed-testo');
+    if (d ? !strato.contains(d) : att && /^(INPUT|TEXTAREA|SELECT)$/.test(att.tagName)) return;
+    if (!d && att && att !== document.body && !box.contains(att)) return;
+    const c = ev.clipboardData, txt = c.getData('text/plain'), html = c.getData('text/html');
+    const im = Array.from(c.items || []).find(x => x.kind === 'file' && /^image\//.test(x.type));
+    const px = Math.round(ed.v.x + 40 / ed.v.z), py = Math.round(ed.v.y + 40 / ed.v.z);
+    if (im && !txt) { ev.preventDefault(); const f = im.getAsFile(); if (d) d.blur(); if (f) mettiFoto(f); return; }
+    const lazo = /^Assistente: elementi copiati/.test(txt);
+    if (d) {
+      ev.preventDefault();
+      if (lazo) return;
+      const p = html ? apPulisciHtml(html) : apPulisciHtml(esc(txt).replace(/\r?\n/g, '<br>'));
+      if (p) document.execCommand('insertHTML', false, p);
+      return;
+    }
+    if (apLeggiCopiati() && (lazo || !txt)) { ev.preventDefault(); incolla(px, py); return; }
+    if (txt) { ev.preventDefault(); scegliStrumento('testo'); nuovoTesto(px, py, html ? apPulisciHtml(html) : apPulisciHtml(esc(txt).replace(/\r?\n/g, '<br>'))); }
+  }
+  document.addEventListener('paste', suIncolla);
 
-  ed.distruggi = () => { clearTimeout(salvataggioT); if (ro) ro.disconnect(); window.removeEventListener('resize', dimensionaSicuro); };
+  ed.distruggi = () => { document.removeEventListener('paste', suIncolla); clearTimeout(salvataggioT); if (ro) ro.disconnect(); window.removeEventListener('resize', dimensionaSicuro); };
   let ro = null;
   // v12.3: per la rete di sicurezza dopo una rotazione
   ed.dimensiona = dimensiona;
@@ -3656,6 +3718,75 @@ function creaEditor(box, pagina, opz) {
   mostraForma();
   requestAnimationFrame(dimensiona);
   return ed;
+}
+
+// ───────────────────────── v19: link e testo incollato ─────────────────────────
+
+/** Indirizzo apribile (solo http, https, mailto) oppure ''. */
+function apLinkSicuro(u) {
+  u = String(u || '').trim();
+  if (/^www\./i.test(u)) u = 'https://' + u;
+  else if (/^[^\s@:/]+@[^\s@/]+\.[a-z]{2,}$/i.test(u)) u = 'mailto:' + u;
+  if (!/^(https?:\/\/|mailto:)/i.test(u)) return '';
+  try { const x = new URL(u); return /^(https?|mailto):$/.test(x.protocol) ? x.href : ''; } catch (e) { return ''; }
+}
+function apApriLink(u) {
+  u = apLinkSicuro(u);
+  if (!u || Date.now() - (apApriLink._t || 0) < 700) return;   // lo stesso tocco può arrivare due volte (pointerup e click)
+  apApriLink._t = Date.now();
+  if (typeof tablet !== 'undefined' && tablet) location.href = u;   // la WebView lo apre fuori dall'app
+  else window.open(u, '_blank', 'noopener');
+}
+const AP_RE_LINK = /(https?:\/\/[^\s<>"]+|www\.[^\s<>"]+\.[^\s<>"]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)/gi;
+/** Trasforma in link gli indirizzi scritti come testo (dentro d). Ritorna true se ha cambiato qualcosa. */
+function apFaiLink(d) {
+  const w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT), nodi = [];
+  while (w.nextNode()) if (!w.currentNode.parentElement.closest('a')) nodi.push(w.currentNode);
+  let cambio = false;
+  nodi.forEach(t => {
+    const pezzi = document.createDocumentFragment(), txt = t.nodeValue;
+    let da = 0;
+    txt.replace(AP_RE_LINK, (m, x, i) => {
+      const pulito = m.replace(/[.,;:!?)\]'"»]+$/, ''), u = apLinkSicuro(pulito);
+      if (!u) return m;
+      pezzi.appendChild(document.createTextNode(txt.slice(da, i)));
+      const a = document.createElement('a');
+      a.href = u; a.textContent = pulito;
+      pezzi.appendChild(a);
+      da = i + pulito.length;
+      return m;
+    });
+    if (!da) return;
+    pezzi.appendChild(document.createTextNode(txt.slice(da)));
+    t.replaceWith(pezzi);
+    cambio = true;
+  });
+  return cambio;
+}
+/** HTML incollato → solo grassetto, corsivo, sottolineato, colori, elenchi, righe e link (niente script, eventi, immagini). */
+function apPulisciHtml(html) {
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');   // documento a parte: niente si carica o si esegue
+  const ok = { B: 1, STRONG: 1, I: 1, EM: 1, U: 1, MARK: 1, SPAN: 1, DIV: 1, P: 1, BR: 1, UL: 1, OL: 1, LI: 1, A: 1 };
+  const via = /^(SCRIPT|STYLE|TEMPLATE|IFRAME|OBJECT|EMBED|SVG|MATH|NOSCRIPT|HEAD|TITLE|META|LINK|FORM|INPUT|BUTTON|TEXTAREA|SELECT|IMG|VIDEO|AUDIO|CANVAS)$/;
+  const copia = (nodo, dove) => Array.from(nodo.childNodes).forEach(x => {
+    if (x.nodeType === 3) { dove.appendChild(document.createTextNode(x.nodeValue)); return; }
+    if (x.nodeType !== 1) return;
+    let t = x.tagName.toUpperCase();
+    if (via.test(t)) return;
+    if (/^H\d$|^(TR|SECTION|ARTICLE|PRE|BLOCKQUOTE)$/.test(t)) t = 'DIV';
+    if (!ok[t]) { copia(x, dove); return; }
+    const y = document.createElement(t.toLowerCase());
+    if (t === 'A') { const u = apLinkSicuro(x.getAttribute('href')); if (!u) { copia(x, dove); return; } y.setAttribute('href', u); }
+    if (t === 'UL' && x.classList.contains('ed-spunta')) y.className = 'ed-spunta';
+    if (t === 'LI' && x.classList.contains('fatto')) y.className = 'fatto';
+    ['font-weight', 'font-style', 'background-color'].forEach(p => { const v = x.style && x.style.getPropertyValue(p); if (v && /^[\w#(),.%\s-]+$/.test(v) && !/url/i.test(v)) y.style.setProperty(p, v); });
+    copia(x, y);
+    dove.appendChild(y);
+  });
+  const out = document.createElement('div');
+  copia(doc.body, out);
+  apFaiLink(out);
+  return out.innerHTML;
 }
 
 /** Foto ridotta a 1600 px (JPEG): resta leggera dentro il file della pagina. */
