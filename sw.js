@@ -15,7 +15,8 @@
 // v18: Finanze con ⚙ e "Dati" (carica movimenti), Appunti con le colonne sempre aperte, telefono a scala 0,88, preferiti a righe.
 // v19: Home nuova, griglia della settimana (giorni.js), Appunti con link e foto incollate.
 // v20: cibo a piani (cibo.js = calcoli, cibo-vista.js = pagine), Spesa in due sezioni.
-const CACHE = 'assistente-v20';
+// v21: diario del mangiato, fisse e variabili per categoria.
+const CACHE = 'assistente-v21';
 const FILE = ['./', './index.html', './app.css', './appunti.js', './giorni.js', './cibo.js', './cibo-vista.js', './alimenti-base.js', './app.js', './disegni-mob.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 // pagine che hanno risposto "gestisco" (si ricaricano da sole, in modo sicuro)

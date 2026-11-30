@@ -3,8 +3,9 @@
 /* global CIBO, dati, par, righe, salva, elimina, esc, n, $, $$, valoreCampo, oggiK, spostaGiorni, dataBreve, daChiave, giornoMese, pad, num1, toast, nuovoId, salvaParametri, api, sincronizza, pianificaSync, giorniRev, giorniCambiati, cartaBilancio, calcPeso, collegaBilancio, bottonePenna, selettoreMese, collegaMese, nomeMese, vistaSpesa, LISTA_SPESA, SETTIMANA, normalizza, inSpesa */
 
 const SCHEDE_CIBO = [['cibo', 'Oggi'], ['settimana', 'Settimana'], ['piano', 'Piani'], ['alimenti', 'Alimenti'], ['peso', 'Peso'], ['obiettivi', '⚙ Obiettivi'], ['controlli', '']];
-const stCibo = { sel: null, modo: 'sostituisci', scelta: '', grammi: '', dove: 'oggi', altro: false, cerca: '', piano: '', giorno: -1, cella: null, al: '', off: null, offQ: '', piatto: null, copia: null };
+const stCibo = { sel: null, modo: 'sostituisci', scelta: '', grammi: '', tolta: null, offD: null, altro: false, cerca: '', piano: '', giorno: -1, cella: null, al: '', off: null, offQ: '', piatto: null, copia: null };
 let ciboIndice = null;
+function script21() { return Number((dati && dati.versione) || 0) >= 21; }
 function script20() { return Number((dati && dati.versione) || 0) >= 20; }
 function schedeCibo(attiva) {
   return `<nav class="schede-fin">${SCHEDE_CIBO.filter(s => s[1]).map(s => `<a href="#/${s[0]}" class="${s[0] === attiva || (s[0] === 'settimana' && attiva === 'controlli') ? 'attiva' : ''}">${s[0] === 'obiettivi' ? '⚙<span class="solo-largo"> Obiettivi</span>' : s[1]}</a>`).join('')}</nav>`;
@@ -13,9 +14,9 @@ function schedeCibo(attiva) {
 function datiCibo() {
   if (ciboIndice && ciboIndice.rev === giorniRev && ciboIndice.dati === dati && ciboIndice.par === dati.parametri) return ciboIndice.D;
   const p = Object.assign({}, dati.parametri);
-  ['Cibo dal', 'Rotazione dal', 'Gradino dal'].forEach(x => { p[x] = String(valoreCampo(p[x], 'date') || '').slice(0, 10); });
+  ['Cibo dal', 'Diario dal', 'Rotazione dal', 'Gradino dal'].forEach(x => { p[x] = String(valoreCampo(p[x], 'date') || '').slice(0, 10); });
   const D = { alimenti: righe('Alimenti'), piatti: righe('Piatti'), piani: righe('Piani'), calendario: righe('Calendario piani'), giorni: righe('Cibo giorni'), storico: righe('Storico cibo'),
-    uscite: righe('Uscite'), scheda: righe('Scheda'), peso: righe('Peso'), par: p };
+    uscite: righe('Uscite'), scheda: righe('Scheda'), peso: righe('Peso'), mangiato: righe('Mangiato'), par: p };
   ciboIndice = { rev: giorniRev, dati, par: dati.parametri, D };
   return D;
 }
@@ -23,11 +24,11 @@ const it0 = v => Math.round(v).toLocaleString('it-IT', { useGrouping: 'always' }
 const segno = v => (Math.round(v) < 0 ? '−' : '+') + Math.abs(Math.round(v));
 const misura = v => Math.round(v.g) + ' g';
 function scriviCibo(ops) { ops.forEach(o => { if (o.tipo === 'elimina') elimina(o.scheda, o.id); else salva(o.scheda, o.valori, o.id); }); }
-function puoCibo() { if (script20()) return true; toast('Serve lo script del foglio versione 20: non salvato'); return false; }
+function puoCibo() { if (script21()) return true; toast('Serve lo script del foglio versione 21: non salvato'); return false; }
 function rifai(vista, main, query) { const y = window.scrollY; vista(main, query); window.scrollTo(0, y); }
 function nonAttivo() {
   const D = datiCibo();
-  if (!script20()) return '<div class="avviso-box">Le pagine del cibo si accendono con lo script del foglio versione 20 (per ora si guardano soltanto).</div>';
+  if (!script21()) return '<div class="avviso-box">Le pagine del cibo si accendono con lo script del foglio versione 21 (per ora si guardano soltanto).</div>';
   if (!D.piani.length) return '<div class="avviso-box">Nessun piano ancora: <a href="#/piano">crea il Piano 1</a>.</div>';
   return CIBO.dal(D) ? '' : '<div class="avviso-box">Il piano è spento: scegli da che giorno parte in <a href="#/obiettivi">⚙ Obiettivi</a>.</div>';
 }
@@ -37,53 +38,149 @@ function barraT(nome, v, rif, colore) {
 }
 function tornaSi(main) { $$('[data-par]', main).forEach(i => { i.onchange = () => { if (puoCibo()) salvaParametri({ [i.dataset.par]: i.value }, 'Salvato').then(() => pianificaSync(300)); }; }); }
 
-// ───────── Oggi ─────────
+// ───────── Oggi (v21: diario del mangiato; il piano è un suggerimento) ─────────
+
+const kcalVoce = v => Math.round(v.t.kcal);
+const mancano = (v, ob, u) => { const d = Math.round(ob) - Math.round(v); return d >= 0 ? 'mancano ' + it0(d) + u : '<span class="testo-giallo">+' + it0(-d) + u + ' oltre</span>'; };
+function barraD(nome, v, rif, colore) {
+  return `<div class="macro-riga"><div class="budget-testa"><span>${nome} <small class="piccolo cb-manca">${mancano(v, rif, '')}</small></span><span class="num"><strong>${it0(v)}</strong>/${it0(rif)} g</span></div>
+    <div class="barra-mutuo sottile"><span style="width:${Math.min(100, rif ? v / rif * 100 : 0)}%;background:${colore}"></span></div></div>`;
+}
+const barreD = (t, o) => barraD('Prot', t.p, o.p, '#5fd3b0') + barraD('Carb', t.c, o.c, '#6ea8ff') + barraD('Grassi', t.g, o.g, '#ffcf5a');
 
 function vistaCibo(main, query) {
   const oggi = oggiK(), D = datiCibo(), k = (query && CIBO.data(query.get('giorno'))) || oggi;
-  const d = CIBO.giornata(D, k), i = d.info, tg = CIBO.target(D, i.obiettivo), min = spostaGiorni(oggi, -28), max = spostaGiorni(oggi, 1);
-  if (stCibo.sel && stCibo.sel.k !== k) stCibo.sel = null;
-  const inCorso = d.voci.length ? '' : d.attivo ? '<p class="vuoto">Il piano di questo giorno è vuoto.</p>' : k < (CIBO.dal(D) || '9999') && CIBO.dal(D) ? '<p class="vuoto">Giorno prima della partenza del piano: non conta.</p>' : '';
-  const gruppi = CIBO.MOMENTI.map(m => {
-    const v = d.voci.map((x, j) => ({ x, j })).filter(z => z.x.m === m), kc = v.reduce((s, z) => s + z.x.t.kcal, 0);
-    return `<div class="pasto-gruppo"><div class="cb-riga"><strong>${m}</strong>${m === d.pre ? '<span class="cb-pre">PRE</span>' : m === d.post ? '<span class="cb-pre">POST</span>' : ''}
-      <span class="cb-dx num piccolo">${v.length ? it0(kc) + ' kcal' : 'vuoto'}</span>${d.attivo ? `<button type="button" class="lucchetto chiuso testo-accento" data-piu="${m}" aria-label="Aggiungi a ${m}">＋</button>` : ''}</div>
-      ${v.map(z => `<button type="button" class="cb-voce ${z.x.ecc ? 'ecc' : ''} ${stCibo.sel && stCibo.sel.j === z.j ? 'on' : ''}" data-voce="${z.j}"><span>${z.x.ecc ? (z.x.ecc === 'aggiungi' ? '＋ ' : '⇄ ') : ''}${esc(z.x.voce)} ${misura(z.x)}${z.x.ecc && z.x.ecc !== 'aggiungi' ? ` <small>(era ${esc(z.x.era)} ${Math.round(z.x.eraG)} g)</small>` : ''}</span><span class="num">${Math.round(z.x.t.kcal)}</span></button>`).join('')}</div>`;
+  const d = CIBO.diario(D, k), g = d.g, i = d.info, tg = CIBO.target(D, i.obiettivo), min = spostaGiorni(oggi, -28), max = spostaGiorni(oggi, 1), s = stCibo;
+  if (s.sel && s.sel.k !== k) s.sel = null;
+  if (s.tolta && s.tolta.k !== k) s.tolta = null;
+  const scrivibile = d.nuovo && d.attivo && k <= oggi && k >= min, pianoMod = d.attivo && k >= oggi, domani = k > oggi;
+  const avviso = !d.attivo ? (CIBO.dal(D) && k < CIBO.dal(D) ? 'Giorno prima della partenza del piano: non conta.' : '') : !d.nuovo ? 'Come da piano, prima del diario: si guarda soltanto.' : domani ? 'Domani: per ora solo il suggerimento del piano.' : '';
+  const pannello = m => s.sel && s.sel.m === m ? `<div class="cb-intera">${s.sel.tipo === 'piano' ? pannelloVoce(D, g) : pannelloDiario(D, d, tg)}</div>` : '';
+  const righeMom = CIBO.MOMENTI.map(m => {
+    const mv = d.nuovo && !domani ? d.voci.filter(v => v.m === m) : d.nuovo ? [] : g.voci.filter(v => v.m === m), pv = g.voci.map((x, j) => ({ x, j })).filter(z => z.x.m === m);
+    const on = d.nuovo && mv.some(v => v.origine === 'piano'), pre = m === g.pre ? '<span class="cb-pre">PRE</span>' : m === g.post ? '<span class="cb-pre">POST</span>' : '';
+    return `<div class="cb-mp"><div><div class="cb-riga"><strong>${m}</strong>${mv.length ? `<span class="num piccolo">${it0(mv.reduce((t, v) => t + v.t.kcal, 0))}</span>` : ''}${scrivibile ? `<button type="button" class="chip chip-piccolo cb-dx testo-accento" data-agg="${m}">＋<span class="solo-largo"> aggiungi</span></button>` : ''}</div>
+        ${mv.map(v => `<div class="cb-riga cb-man"><button type="button" class="cb-voce ${s.sel && s.sel.id && s.sel.id === v.id ? 'on' : ''}" ${scrivibile && v.id ? `data-man="${esc(v.id)}"` : 'disabled'}><span>${esc(v.voce)} ${misura(v)}</span><span class="num">${kcalVoce(v)}</span></button>${scrivibile && v.id ? `<button type="button" class="lucchetto" data-via="${esc(v.id)}" aria-label="Togli ${esc(v.voce)}">✕</button>` : ''}</div>`).join('') || '<p class="piccolo">' + (domani ? '—' : 'niente segnato') + '</p>'}</div>
+      <div><div class="cb-riga">${pre}${d.nuovo && pv.length && scrivibile ? `<button type="button" class="chip chip-piccolo ${on ? 'attivo' : ''}" data-copia-m="${m}" aria-pressed="${on}">✓<span class="solo-largo"> come da piano</span></button>` : ''}${pianoMod ? `<button type="button" class="lucchetto chiuso cb-dx testo-accento" data-piu="${m}" aria-label="Aggiungi al piano in ${m}">＋</button>` : ''}</div>
+        ${pv.map(z => `<button type="button" class="cb-voce ${s.sel && s.sel.tipo === 'piano' && s.sel.j === z.j ? 'on' : ''}" ${pianoMod ? `data-voce="${z.j}"` : 'disabled'}><span>${esc(z.x.voce)} ${misura(z.x)}</span><span class="num">${kcalVoce(z.x)}</span></button>`).join('') || '<p class="piccolo">vuoto</p>'}</div>${pannello(m)}</div>`;
   }).join('');
-  const tolte = (CIBO.ind(D).giorni[k] || []).filter(r => CIBO.norm(r.Cosa) === 'togli');
+  const et = k === oggi ? 'oggi' : dataBreve(k);
   main.innerHTML = `
-    <div class="testata"><h1>Cibo</h1><span class="piccolo">${k === oggi ? 'oggi' : dataBreve(k)}</span></div>${schedeCibo('cibo')}${nonAttivo()}
-    <div class="cb-due"><div>
+    <div class="testata"><h1>Cibo</h1><span class="piccolo">${et}</span></div>${schedeCibo('cibo')}${nonAttivo()}
+    <div class="cb-diario">
       <div class="carta">
         <div class="chips">${['A', 'R'].map(t => `<button type="button" class="chip ${i.tipo === t ? 'attivo' : ''}" data-tipo="${t}">${t === 'A' ? 'A allenamento' : 'R riposo'}</button>`).join('')}
           <button type="button" class="chip ${i.bonus ? 'chip-giallo' : ''}" id="cb-bonus">⛰ ${i.bonus ? '+' + i.bonus + ' kcal ✕' : '＋ bonus'}</button></div>
         ${i.tipo === 'A' ? `<div class="chips"><span class="piccolo" style="align-self:center">Mi alleno:</span>${['mattina', 'pomeriggio', 'sera'].map(f => `<button type="button" class="chip chip-piccolo ${i.fascia === f ? 'attivo' : ''}" data-fascia="${f}">${f}</button>`).join('')}</div>` : ''}
-        <div class="riga-anello">${anelloCibo(d.mangiate, i.obiettivo)}<div class="corpo-anello">${barraT('Prot', d.tot.p, tg.p, '#5fd3b0')}${barraT('Carb', d.tot.c, tg.c, '#6ea8ff')}${barraT('Grassi', d.tot.g, tg.g, '#ffcf5a')}</div></div>
-        <div class="piccolo" style="margin-top:6px">${esc(i.piano || 'nessun piano')} · gradino +${i.gradino}${d.pre ? ` · pre: ${d.pre.toLowerCase()}, post: ${d.post.toLowerCase()}` : ''}</div>
+        <div class="etichetta"><span>Come sono messo</span><span class="cb-giorni">${k > min ? `<a class="bottone piccolo-b" href="#/cibo?giorno=${spostaGiorni(k, -1)}" aria-label="Giorno prima">‹</a>` : ''} ${et} ${k < max ? `<a class="bottone piccolo-b" href="#/cibo?giorno=${spostaGiorni(k, 1)}" aria-label="Giorno dopo">›</a>` : ''}</span></div>
+        <div class="riga-anello">${anelloCibo(domani && d.nuovo ? 0 : d.kcal, i.obiettivo, true)}<div class="corpo-anello">${barreD(domani && d.nuovo ? { p: 0, c: 0, g: 0 } : d.tot, tg)}</div></div>
+        <div class="piccolo" style="margin-top:6px">${esc(i.piano || 'nessun piano')} · gradino +${i.gradino}</div>
         ${tg.pmax && d.tot.p > tg.pmax ? `<div class="piccolo testo-giallo">proteine sopra il massimo (${tg.pmax} g): solo un avviso</div>` : ''}
         ${d.manca.length ? `<div class="piccolo testo-giallo">⚠ non sono negli Alimenti: ${esc(d.manca.join(', '))}</div>` : ''}
-      </div>${stCibo.sel ? pannelloVoce(D, d) : ''}</div>
-      <div class="carta"><div class="etichetta"><span>A tavola</span><span class="cb-giorni">${k > min ? `<a class="bottone piccolo-b" href="#/cibo?giorno=${spostaGiorni(k, -1)}" aria-label="Giorno prima">◀</a>` : ''} ${dataBreve(k)} ${k < max ? `<a class="bottone piccolo-b" href="#/cibo?giorno=${spostaGiorni(k, 1)}" aria-label="Giorno dopo">▶</a>` : ''}</span></div>
-        ${d.attivo ? `<div class="piccolo">niente da registrare: conta <span class="testo-verde">come da piano</span>${d.eccezioni ? ' · ' + d.eccezioni + (d.eccezioni === 1 ? ' eccezione' : ' eccezioni') : ''}</div>` : ''}${inCorso}${d.attivo ? gruppi : ''}
-        ${tolte.length ? `<div class="piccolo" style="margin-top:8px">Tolte: ${tolte.map(r => `<button type="button" class="chip chip-piccolo" data-rimetti="${esc(r.ID)}">↺ ${esc(r.Voce)}</button>`).join(' ')}</div>` : ''}
-      </div></div>${bottonePenna()}`;
+      </div>
+      <div class="carta">${avviso ? `<p class="piccolo">${avviso}</p>` : ''}${d.attivo ? `<div class="cb-mp cb-testa"><div class="etichetta">Mangiato</div><div class="etichetta"><span>Piano<span class="solo-largo"> · suggerimento</span></span></div></div>${righeMom}` : ''}
+        ${s.tolta ? `<div class="piccolo" style="margin-top:8px">Tolta: <button type="button" class="chip chip-piccolo" id="cb-rimetti">↺ ${esc(s.tolta.v.voce)} ${misura(s.tolta.v)}</button></div>` : ''}</div></div>${bottonePenna()}`;
 
-  const R = () => rifai(vistaCibo, main, query);
-  const scelta = (cosa, v) => { if (!puoCibo()) return; salva('Cibo giorni', { 'Data': k, 'Cosa': cosa, 'Voce': v, 'Annullato': false }, CIBO.idEcc(k, cosa)); R(); };
+  const Q = () => rifai(vistaCibo, main, query);
+  const scelta = (cosa, v) => { if (!puoCibo()) return; salva('Cibo giorni', { 'Data': k, 'Cosa': cosa, 'Voce': v, 'Annullato': false }, CIBO.idEcc(k, cosa)); Q(); };
   $$('[data-tipo]', main).forEach(b => { b.onclick = () => scelta('tipo', b.dataset.tipo); });
   $$('[data-fascia]', main).forEach(b => { b.onclick = () => scelta('fascia', b.dataset.fascia); });
   $('#cb-bonus', main).onclick = () => scelta('bonus', i.bonus ? 'no' : 'si');
-  const apri = sel => { Object.assign(stCibo, { sel, modo: sel.piu ? 'aggiungi' : 'sostituisci', scelta: '', grammi: '', dove: 'oggi', altro: false, cerca: '' }); rifai(vistaCibo, main, query); const p = $('#cb-pannello'); if (p && innerWidth < 900) p.scrollIntoView({ block: 'start' }); };
-  $$('[data-voce]', main).forEach(b => { b.onclick = () => apri({ k, j: Number(b.dataset.voce) }); });
-  $$('[data-piu]', main).forEach(b => { b.onclick = () => apri({ k, j: -1, piu: b.dataset.piu }); });
-  $$('[data-rimetti]', main).forEach(b => { b.onclick = () => { if (!puoCibo()) return; salva('Cibo giorni', { 'Data': k, 'Annullato': true }, b.dataset.rimetti); R(); }; });
-  if (stCibo.sel) collegaPannello(main, D, d, R);
+  const apriP = sel => { Object.assign(s, { sel: Object.assign({ k }, sel), modo: sel.piu ? 'aggiungi' : 'sostituisci', scelta: '', grammi: '', altro: false, cerca: '', offD: null }); Q(); const p = $('#cb-pannello'); if (p) p.scrollIntoView({ block: 'nearest' }); };
+  $$('[data-agg]', main).forEach(b => { b.onclick = () => { apriP({ tipo: 'diario', m: b.dataset.agg }); const c = $('#cb-cerca'); if (c && innerWidth >= 900) c.focus(); }; });
+  $$('[data-man]', main).forEach(b => { b.onclick = () => { const v = d.voci.find(z => z.id === b.dataset.man); apriP({ tipo: 'diario', m: v.m, id: v.id }); s.scelta = v.voce; s.grammi = String(v.g); Q(); }; });
+  $$('[data-voce]', main).forEach(b => { b.onclick = () => apriP({ tipo: 'piano', m: g.voci[Number(b.dataset.voce)].m, j: Number(b.dataset.voce) }); });
+  $$('[data-piu]', main).forEach(b => { b.onclick = () => apriP({ tipo: 'piano', m: b.dataset.piu, j: -1, piu: b.dataset.piu }); });
+  $$('[data-via]', main).forEach(b => { b.onclick = () => { if (!puoCibo()) return; const v = d.voci.find(z => z.id === b.dataset.via); scriviCibo([CIBO.rigaMangiato(k, v, v.origine, true)]); s.tolta = { k, v }; s.sel = null; Q(); }; });
+  const rim = $('#cb-rimetti', main);
+  if (rim) rim.onclick = () => { if (!puoCibo()) return; scriviCibo([CIBO.rigaMangiato(k, s.tolta.v, s.tolta.v.origine, false)]); s.tolta = null; Q(); };
+  $$('[data-copia-m]', main).forEach(b => { b.onclick = () => {
+    if (!puoCibo()) return;
+    const m = b.dataset.copiaM, acceso = b.getAttribute('aria-pressed') !== 'true', camb = acceso ? [] : CIBO.copiateCambiate(D, k, m);
+    if (camb.length && !confirm('Hai cambiato ' + camb.map(v => v.voce).join(', ') + '. Togliere lo stesso le voci copiate dal piano?')) return;
+    scriviCibo(CIBO.opsComeDaPiano(D, k, m, acceso));
+    s.sel = s.tolta = null;
+    Q();
+  }; });
+  if (s.sel && s.sel.tipo === 'piano') collegaPannello(main, D, g, Q);
+  else if (s.sel) collegaDiario(main, D, d, tg, Q);
 }
-function anelloCibo(v, ob) {
-  const r = 42, c = 2 * Math.PI * r, f = ob > 0 ? Math.min(1, v / ob) : 0;
+
+// ── aggiungere o cambiare una voce del diario ──
+
+function anteprima(D, d, tg) {
+  const s = stCibo, gr = n(s.grammi);
+  if (!s.scelta || !(gr > 0)) return '';
+  const t = CIBO.nutri(D, { voce: s.scelta, tipo: CIBO.tipoVoce(D, { Voce: s.scelta }), g: gr }).t, era = s.sel.id ? d.voci.find(v => v.id === s.sel.id) : null;
+  const ob = { kcal: d.info.obiettivo, p: tg.p, c: tg.c, g: tg.g }, q = ['kcal', 'p', 'c', 'g'];
+  const resta = z => { const r = Math.round(ob[z] - d.tot[z] + (era ? era.t[z] : 0) - t[z]); return r >= 0 ? it0(r) : `<span class="testo-giallo">+${it0(-r)} oltre</span>`; };
+  const piano = d.g.voci.filter(v => v.m === s.sel.m), par = piano.length ? CIBO.pareggia(D, s.scelta, piano) : [];
+  return `${par.length ? `<div class="chips">${par.map(o => `<button type="button" class="chip chip-piccolo chip-giallo" data-pari="${o.gr}">per fare come ${esc(o.voce)} ${Math.round(o.qui)} g: ${o.gr} g</button>`).join('')}</div>` : ''}
+    <table class="cb-ante"><tr><th></th><th class="n">kcal</th><th class="n">P</th><th class="n">C</th><th class="n">G</th></tr>
+    <tr><td>${esc(s.scelta)} ${it0(gr)} g</td>${q.map(z => `<td class="n"><b>${it0(t[z])}</b></td>`).join('')}</tr>
+    <tr class="testo-accento"><td>peso sul giorno</td>${q.map(z => `<td class="n">${ob[z] > 0 ? Math.round(t[z] / ob[z] * 100) + '%' : '—'}</td>`).join('')}</tr>
+    <tr class="testo-verde"><td>poi restano</td>${q.map(z => `<td class="n">${resta(z)}</td>`).join('')}</tr></table>`;
+}
+function trovatiDiario(D) {
+  const s = stCibo, o = s.offD, rec = !s.cerca.trim() ? CIBO.recenti(D, 12).map(r => ({ voce: r.voce, g: Math.round(r.g), piatto: r.tipo === 'piatto' })) : [], l = rec.length ? rec : cercaVoci(D, s.cerca.trim());
+  return `${rec.length ? '<div class="piccolo">usati di recente</div>' : ''}<div class="chips">${l.map(x => `<button type="button" class="chip chip-piccolo ${s.scelta === x.voce ? 'attivo' : ''}" data-scegli="${esc(x.voce)}" data-g="${x.g}">${x.piatto ? '🥣 ' : ''}${esc(x.voce)}${rec.length ? ' ' + x.g + ' g' : ''}</button>`).join('') || '<span class="piccolo">niente nei tuoi alimenti e piatti</span>'}</div>
+    ${s.cerca.trim().length > 1 ? '<button type="button" class="piccolo-b" id="cb-off">cerca su Open Food Facts</button>' : ''}
+    ${!o ? '' : o.attesa ? '<p class="piccolo">cerco…</p>' : o.errore ? `<p class="piccolo testo-giallo">${esc(o.errore)}</p>` : o.l.map((x, j) => `<button type="button" class="cb-voce" data-off="${j}"><span>${esc(x.nome)} <small>${esc(x.conf || '')}</small></span><span class="num">${Math.round(x.kcal)} <small>/100 g</small></span></button>`).join('') || '<p class="piccolo">Nessun risultato.</p>'}`;
+}
+function pannelloDiario(D, d, tg) {
+  const s = stCibo;
+  return `<div class="carta cb-foglio" id="cb-pannello"><div class="etichetta"><span>${esc(s.sel.m)} · ${s.sel.id ? 'cambia i grammi' : 'aggiungi al diario'}</span><button type="button" class="lucchetto chiuso" id="cb-chiudi" aria-label="Chiudi">✕</button></div>
+    ${s.sel.id ? '' : `<div class="riga-aggiungi"><input id="cb-cerca" placeholder="cerca un alimento o un piatto…" autocomplete="off" value="${esc(s.cerca)}"></div><div id="cb-trovati">${trovatiDiario(D)}</div>`}
+    ${s.scelta ? `<label class="campo-riga">${esc(s.scelta)} (g)<input id="cb-g" inputmode="decimal" class="corto-g" value="${esc(s.grammi)}"></label>` : ''}
+    <div id="cb-ante">${anteprima(D, d, tg)}</div>${s.scelta ? `<button type="button" class="primario largo-tutto" id="cb-ok">${s.sel.id ? 'Salva i grammi' : 'Salva nel diario'}</button>` : ''}</div>`;
+}
+function collegaDiario(main, D, d, tg, Q) {
+  const s = stCibo, p = $('#cb-pannello', main);
+  if (!p) return;
+  $('#cb-chiudi', p).onclick = () => { s.sel = null; Q(); };
+  const c = $('#cb-cerca', p), gi = $('#cb-g', p), ok = $('#cb-ok', p);
+  const pari = () => $$('[data-pari]', p).forEach(b => { b.onclick = () => { s.grammi = b.dataset.pari; if (gi) gi.value = s.grammi; ante(); }; });
+  const ante = () => { $('#cb-ante', p).innerHTML = anteprima(D, d, tg); pari(); };
+  const trovati = () => {
+    $$('[data-scegli]', p).forEach(b => { b.onclick = () => { s.scelta = b.dataset.scegli; s.grammi = b.dataset.g; Q(); }; });
+    const o = $('#cb-off', p);
+    if (o) o.onclick = async () => {
+      const t = s.cerca.trim(), sel = s.sel;
+      s.offD = { attesa: true }; Q();
+      let esito;
+      try { esito = { l: await cercaOFF(t) }; } catch (e) { esito = { errore: 'Ricerca non riuscita: serve la rete (' + (e.message || e) + ')' }; }
+      if (s.sel !== sel) return;
+      s.offD = esito;
+      if (location.hash.indexOf('#/cibo') === 0) Q();
+    };
+    $$('[data-off]', p).forEach(b => { b.onclick = () => {
+      if (!puoCibo()) return;
+      const o2 = s.offD.l[Number(b.dataset.off)], x = CIBO.ind(D), gia = x.al[CIBO.norm(o2.nome)];
+      if (!gia || !CIBO.vero(gia['Corretto a mano'])) salvaOFF(x, o2, () => {});
+      Object.assign(s, { scelta: gia ? String(gia.Nome) : o2.nome, grammi: String((gia && n(gia['Porzione (g)'])) || 100), offD: null, al: '' });
+      Q();
+    }; });
+  };
+  trovati(); pari();
+  if (c) c.oninput = () => { s.cerca = c.value; s.offD = null; $('#cb-trovati', p).innerHTML = trovatiDiario(D); trovati(); };
+  if (gi) gi.oninput = () => { s.grammi = gi.value; ante(); };
+  if (ok) ok.onclick = () => {
+    const gr = n(s.grammi), era = s.sel.id ? d.voci.find(v => v.id === s.sel.id) : null;
+    if (!puoCibo()) return;
+    if (!(gr > 0 && gr < 5000)) { toast('Grammi non validi'); return; }
+    if (!era && s.sel.id) { s.sel = null; Q(); return; }
+    const v = era ? Object.assign({}, era, { g: gr }) : { id: nuovoId(), m: s.sel.m, voce: s.scelta, tipo: CIBO.tipoVoce(D, { Voce: s.scelta }), g: gr };
+    scriviCibo([CIBO.rigaMangiato(d.k, v, era ? era.origine : 'mio', false)]);
+    s.sel = s.tolta = null;
+    Q();
+  };
+}
+function anelloCibo(v, ob, conMancano) {
+  const r = 42, c = 2 * Math.PI * r, f = ob > 0 ? Math.min(1, v / ob) : 0, d = Math.round(ob) - Math.round(v), y = conMancano ? 46 : 52;
   return `<svg class="anello" viewBox="0 0 100 100" role="img" aria-label="${it0(v)} di ${it0(ob)} kcal"><circle cx="50" cy="50" r="${r}" fill="none" stroke="rgba(90,200,255,.15)" stroke-width="9"/>
     <circle cx="50" cy="50" r="${r}" fill="none" stroke="var(--accento)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${c * f} ${c}" transform="rotate(-90 50 50)"/>
-    <text x="50" y="52" text-anchor="middle" font-size="18" font-weight="700" fill="var(--testo)">${it0(v)}</text><text x="50" y="66" text-anchor="middle" font-size="8.5" fill="var(--testo-2)">di ${it0(ob)} kcal</text></svg>`;
+    <text x="50" y="${y}" text-anchor="middle" font-size="18" font-weight="700" fill="var(--testo)">${it0(v)}</text><text x="50" y="${y + 13}" text-anchor="middle" font-size="8.5" fill="var(--testo-2)">di ${it0(ob)} kcal</text>
+    ${conMancano ? `<text x="50" y="72" text-anchor="middle" font-size="8.5" fill="${d < 0 ? 'var(--giallo)' : 'var(--testo-2)'}">${d < 0 ? '+' + it0(-d) + ' oltre' : 'mancano ' + it0(d)}</text>` : ''}</svg>`;
 }
 /** Nomi di alimenti e piatti che contengono il testo cercato. */
 function cercaVoci(D, testo) {
@@ -107,14 +204,12 @@ function pannelloVoce(D, d) {
       <button type="button" class="piccolo-b" id="cb-altro-al">altro alimento…</button>`;
   } else if (s.modo === 'grammi') corpo = `<label class="campo-riga">${esc(v.voce)} (g)<input id="cb-g" inputmode="decimal" class="corto-g" value="${esc(s.grammi || Math.round(v.g))}"></label>`;
   else corpo = `<p>Togliere <b>${esc(v.voce)}</b> da ${m.toLowerCase()}?</p>`;
-  const passato = s.sel.k < oggiK(), altri = CIBO.rotazione(D).length > 1;
-  return `<div class="carta cb-foglio" id="cb-pannello"><div class="etichetta"><span>${esc(m)}${v ? ' · ' + esc(v.voce) + ' ' + misura(v) : ''}</span><button type="button" class="lucchetto chiuso" id="cb-chiudi" aria-label="Chiudi">✕</button></div>
+  const altri = CIBO.rotazione(D).length > 1;
+  return `<div class="carta cb-foglio" id="cb-pannello"><div class="etichetta"><span>✎ Piano · ${esc(m)}${v ? ' · ' + esc(v.voce) + ' ' + misura(v) : ''}</span><button type="button" class="lucchetto chiuso" id="cb-chiudi" aria-label="Chiudi">✕</button></div>
     ${chips.length ? `<div class="chips">${chips.map(c => `<button type="button" class="chip ${s.modo === c[0] ? 'attivo' : ''}" data-modo="${c[0]}">${c[1]}</button>`).join('')}</div>` : ''}${corpo}
-    <div class="chips"><button type="button" class="chip ${s.dove === 'oggi' ? 'attivo' : ''}" data-dove="oggi">${s.dove === 'oggi' ? '◉' : '○'} Solo ${s.sel.k === oggiK() ? 'oggi' : 'questo giorno'}</button>
-      ${passato ? '' : `<button type="button" class="chip ${s.dove === 'piano' ? 'attivo' : ''}" data-dove="piano">${s.dove === 'piano' ? '◉' : '○'} Da ora nel piano (ogni ${CIBO.SETT[CIBO.ds(s.sel.k)].toLowerCase()})</button>`}</div>
-    ${s.dove === 'piano' && altri ? `<label class="campo-riga"><span><input type="checkbox" id="cb-altro" ${s.altro ? 'checked' : ''}> anche nell'altro piano</span></label>` : ''}
-    <button type="button" class="primario largo-tutto" id="cb-ok">Conferma</button>
-    ${v && v.ecc ? '<button type="button" class="piccolo-b" id="cb-annulla">↺ Torna al piano</button>' : ''}</div>`;
+    <p class="piccolo">Cambia il suggerimento da ora, ogni ${CIBO.SETT[CIBO.ds(s.sel.k)].toLowerCase()} (e la spesa). Il diario già scritto non cambia.</p>
+    ${altri ? `<label class="campo-riga"><span><input type="checkbox" id="cb-altro" ${s.altro ? 'checked' : ''}> anche nell'altro piano</span></label>` : ''}
+    <button type="button" class="primario largo-tutto" id="cb-ok">Cambia il piano</button></div>`;
 }
 function trovatiHtml(D) {
   const l = cercaVoci(D, stCibo.cerca);
@@ -127,16 +222,14 @@ function collegaPannello(main, D, d, R) {
   const v = s.sel.piu ? null : d.voci[s.sel.j], k = s.sel.k, m = s.sel.piu || v.m;
   $('#cb-chiudi', p).onclick = () => { s.sel = null; R(); };
   $$('[data-modo]', p).forEach(b => { b.onclick = () => { s.modo = b.dataset.modo; s.scelta = s.grammi = s.cerca = ''; R(); }; });
-  $$('[data-dove]', p).forEach(b => { b.onclick = () => { leggiG(); s.dove = b.dataset.dove; R(); }; });
   $$('[data-eq]', p).forEach(b => { b.onclick = () => { s.scelta = b.dataset.eq; s.grammi = b.dataset.g; R(); }; });
-  const aa = $('#cb-altro-al', p), c = $('#cb-cerca', p), al = $('#cb-altro', p), an = $('#cb-annulla', p);
+  const aa = $('#cb-altro-al', p), c = $('#cb-cerca', p), al = $('#cb-altro', p);
   function leggiG() { const g = $('#cb-g', p); if (g) s.grammi = g.value; }
   if (aa) aa.onclick = () => { s.cerca = ' '; R(); };
   const scegli = () => $$('[data-scegli]', p).forEach(b => { b.onclick = () => { s.scelta = b.dataset.scegli; s.grammi = b.dataset.g; R(); }; });
   scegli();
   if (c) c.oninput = () => { s.cerca = c.value || ' '; $('#cb-trovati', p).innerHTML = trovatiHtml(D); scegli(); };
   if (al) al.onchange = () => { s.altro = al.checked; };
-  if (an) an.onclick = () => { if (!puoCibo()) return; scriviCibo(CIBO.opsGiorno(k, { cosa: v.ecc === 'aggiungi' ? 'togli' : 'annulla', m, voce: v.voce, era: v.era, ecc: v.ecc, eid: v.eid })); s.sel = null; R(); };
   $('#cb-ok', p).onclick = () => {
     leggiG();
     const g = n(s.grammi), cosa = s.modo;
@@ -144,8 +237,7 @@ function collegaPannello(main, D, d, R) {
     if ((cosa === 'sostituisci' || cosa === 'aggiungi') && !s.scelta) { toast('Scegli un alimento'); return; }
     if (cosa !== 'togli' && !(g > 0 && g < 5000)) { toast('Grammi non validi'); return; }
     const mod = { cosa, m, voce: v ? v.voce : '', nuova: s.scelta, g, ecc: v && cosa !== 'aggiungi' ? v.ecc : '', era: v && cosa !== 'aggiungi' ? v.era : '', eid: v ? v.eid : '' };
-    if (s.dove === 'piano') modificaPiano(D, k, d.info.piano, mod, s.altro);
-    else scriviCibo(CIBO.opsGiorno(k, mod));
+    modificaPiano(D, k, d.info.piano, mod, s.altro);
     s.sel = null;
     R();
   };
@@ -163,12 +255,14 @@ function modificaPiano(D, k, piano, mod, altro) {
 // ───────── Settimana ─────────
 
 function vistaSettimanaCibo(main, query) {
-  const D = datiCibo(), oggi = oggiK(), k = (query && CIBO.data(query.get('giorno'))) || oggi, s = CIBO.settimana(D, k), tg = CIBO.target(D, s.n ? s.obiettivo / s.n : 0);
-  const max = Math.max(1, ...s.giorni.map(g => Math.max(g.kcal, g.obiettivo))), vd = (dati.cibo || {}).verdetto;
+  const D = datiCibo(), oggi = oggiK(), k = (query && CIBO.data(query.get('giorno'))) || oggi, s = CIBO.settimana(D, k, oggi), tg = CIBO.target(D, s.n ? s.obiettivo / s.n : 0);
+  const max = Math.max(1, ...s.giorni.map(g => Math.max(g.kcal, g.kcalPiano, g.obiettivo))), vd = (dati.cibo || {}).verdetto;
   const barre = `<div class="carta"><div class="etichetta"><span>${giornoMese(s.lun)} – ${giornoMese(spostaGiorni(s.lun, 6))} · ${esc(s.piano || '—')}</span><span class="cb-giorni"><a class="bottone piccolo-b" href="#/settimana?giorno=${spostaGiorni(s.lun, -7)}" aria-label="Settimana prima">◀</a> <a class="bottone piccolo-b" href="#/settimana?giorno=${spostaGiorni(s.lun, 7)}" aria-label="Settimana dopo">▶</a></span></div>
-    <div class="cb-barre">${s.giorni.map(g => `<a href="#/cibo?giorno=${g.k}"><span>${g.attivo ? it0(g.kcal) : '—'}</span>${g.bonus ? `<span class="testo-giallo">+${g.bonus}⛰</span>` : ''}<i class="${g.k === oggi ? 'oggi' : g.k < oggi ? 'passato' : ''}" style="height:${g.attivo ? Math.round(g.kcal / max * 90) : 2}px"></i><span><b class="${g.tipo === 'A' ? 'testo-accento' : ''}">${g.tipo}</b> ${CIBO.SETT[CIBO.ds(g.k)].slice(0, 3)}</span></a>`).join('')}</div>
-    <div class="cb-riga" style="margin-top:10px"><strong class="num">${it0(s.kcal)}</strong><span class="piccolo">/ ${it0(s.obiettivo)} kcal${s.n && s.n < 7 ? ' · ' + s.n + ' giorni' : ''}</span><span class="cb-dx ${s.stato === 'ok' ? 'testo-verde' : 'testo-giallo'}">${s.n ? (s.stato === 'ok' ? '✓ ' : s.stato === 'sopra' ? '▲ ' : '▼ ') + segno(s.scarto) + '%' : ''}</span></div>
-    ${barraT('Proteine al giorno', s.media.p, tg.p, '#5fd3b0')}${barraT('Carboidrati', s.media.c, tg.c, '#6ea8ff')}${barraT('Grassi', s.media.g, tg.g, '#ffcf5a')}</div>`;
+    ${s.nuova ? `<div class="riga-anello">${anelloCibo(s.kcal, s.obiettivo, true)}<div class="corpo-anello">${barreD(s.tot, s.obM)}</div></div><div class="piccolo">mangiato fino a ${oggi < s.lun ? 'ora' : oggi > spostaGiorni(s.lun, 6) ? 'domenica' : 'oggi'} / obiettivo della settimana</div>` : ''}
+    <div class="cb-barre">${s.giorni.map(g => `<a href="#/cibo?giorno=${g.k}"><span>${!g.attivo || g.futuro ? '—' : g.vuoto ? '<span class="testo-giallo">vuoto</span>' : it0(g.kcal)}</span>${g.bonus ? `<span class="testo-giallo">+${g.bonus}⛰</span>` : ''}<span class="cb-coppia"><u style="bottom:${Math.round(g.obiettivo / max * 90)}px"></u>${s.nuova && g.attivo ? `<i class="piano" style="height:${Math.round(g.kcalPiano / max * 90)}px"></i>` : ''}<i class="${g.k === oggi ? 'oggi' : g.k < oggi ? 'passato' : ''}" style="height:${g.attivo && !g.vuoto && !g.futuro ? Math.round(g.kcal / max * 90) : 2}px"></i></span><span><b class="${g.tipo === 'A' ? 'testo-accento' : ''}">${g.tipo}</b> ${CIBO.SETT[CIBO.ds(g.k)].slice(0, 3)}</span></a>`).join('')}</div>
+    ${s.nuova ? '<div class="piccolo"><span class="quadratino" style="background:#5b6470"></span>piano <span class="quadratino" style="background:var(--accento)"></span>mangiato · <span class="testo-giallo">┅</span> obiettivo</div>' : ''}
+    <div class="cb-riga" style="margin-top:10px">${s.nuova ? `<span class="piccolo">${s.chiusi ? s.chiusi + (s.chiusi === 1 ? ' giorno chiuso' : ' giorni chiusi') + ' e segnati' : 'nessun giorno chiuso e segnato'}${s.vuoti ? ' · ' + s.vuoti + (s.vuoti === 1 ? ' vuoto, non contato' : ' vuoti, non contati') : ''}</span>` : `<strong class="num">${it0(s.kcal)}</strong><span class="piccolo">/ ${it0(s.obiettivo)} kcal${s.n && s.n < 7 ? ' · ' + s.n + ' giorni' : ''}</span>`}<span class="cb-dx ${s.stato === 'ok' ? 'testo-verde' : 'testo-giallo'}">${s.chiusi ? (s.stato === 'ok' ? '✓ ' : s.stato === 'sopra' ? '▲ ' : '▼ ') + segno(s.scarto) + '%' : ''}</span></div>
+    ${s.nuova ? '' : barraT('Proteine al giorno', s.media.p, tg.p, '#5fd3b0') + barraT('Carboidrati', s.media.c, tg.c, '#6ea8ff') + barraT('Grassi', s.media.g, tg.g, '#ffcf5a')}</div>`;
   main.innerHTML = `<div class="testata"><h1>Settimana</h1><span class="chips" style="margin:0"><a class="chip attivo" href="#/settimana">Settimana</a><a class="chip" href="#/controlli">Mese</a></span></div>${schedeCibo('settimana')}${nonAttivo()}
     <div class="cb-due"><div>${barre}${CIBO.dal(D) ? verdettoHtml(D, vd) : ''}</div><div class="carta"><div class="etichetta"><span>Micro · media della settimana</span><span>LARN</span></div>${s.micro.filter(m => !m.tetto).map(microHtml).join('')}
       <div class="piccolo" style="margin-top:8px">Tetti (non superare)</div>${s.micro.filter(m => m.tetto).map(microHtml).join('')}
@@ -200,7 +294,7 @@ function verdettoHtml(D, vd) {
 function vistaControlli(main, query) {
   const D = datiCibo(), oggi = oggiK(), mese = (query && query.get('mese')) || oggi.slice(0, 7), d0 = daChiave(mese + '-01'), gm = new Date(d0.getFullYear(), d0.getMonth() + 1, 0).getDate();
   const gg = [];
-  for (let d = 1; d <= gm; d++) { const x = CIBO.giornata(D, mese + '-' + pad(d)); gg.push({ d, k: x.k, kcal: x.mangiate, p: x.tot.p, ob: x.info.obiettivo, ok: x.attivo && x.k <= oggi, ecc: x.eccezioni }); }
+  for (let d = 1; d <= gm; d++) { const x = CIBO.diario(D, mese + '-' + pad(d)); gg.push({ d, k: x.k, kcal: x.kcal, p: x.tot.p, ob: x.info.obiettivo, ok: x.attivo && x.k <= oggi && !x.vuoto, vuoto: x.attivo && x.k < oggi && x.vuoto }); }
   const pas = gg.filter(g => g.ok), tot = pas.reduce((s, g) => s + g.kcal, 0), prev = pas.reduce((s, g) => s + g.ob, 0), tp = CIBO.target(D, 0).p, nel = pas.filter(g => Math.abs(g.kcal - g.ob) <= g.ob * 0.1).length;
   const pesi = calcPeso().misure.filter(m => m.data >= mese + '-01' && m.data <= mese + '-31');
   main.innerHTML = `<div class="testata"><h1>Mese</h1><span class="chips" style="margin:0"><a class="chip" href="#/settimana">Settimana</a><a class="chip attivo" href="#/controlli">Mese</a></span></div>${schedeCibo('controlli')}${nonAttivo()}
@@ -208,8 +302,8 @@ function vistaControlli(main, query) {
     <div class="carta"><div class="griglia-3"><div><div class="piccolo">kcal</div><div class="grande num">${it0(tot)}</div><div class="piccolo">di ${it0(prev)} previste</div></div>
       <div><div class="piccolo">giorni nel range</div><div class="grande num testo-verde">${nel}/${pas.length}</div><div class="piccolo">±10%</div></div>
       <div><div class="piccolo">proteine medie</div><div class="grande num">${pas.length ? Math.round(pas.reduce((s, g) => s + g.p, 0) / pas.length) : '—'} g</div><div class="piccolo">obiettivo ${tp}</div></div></div>
-      <div class="calendario">${'<span></span>'.repeat((d0.getDay() + 6) % 7)}${gg.map(g => `<a href="#/cibo?giorno=${g.k}" class="cal ${!g.ok ? '' : Math.abs(g.kcal - g.ob) <= g.ob * 0.1 ? 'nel' : g.kcal > g.ob ? 'sopra' : 'sotto'} ${g.k === oggi ? 'oggi' : ''}">${g.d}${g.ecc ? '·' : ''}</a>`).join('')}</div>
-      <p class="piccolo"><span class="quadratino" style="background:var(--verde)"></span>nel piano <span class="quadratino" style="background:var(--giallo)"></span>sopra <span class="quadratino" style="background:var(--accento)"></span>sotto · il punto = eccezioni</p>
+      <div class="calendario">${'<span></span>'.repeat((d0.getDay() + 6) % 7)}${gg.map(g => `<a href="#/cibo?giorno=${g.k}" class="cal ${!g.ok ? '' : Math.abs(g.kcal - g.ob) <= g.ob * 0.1 ? 'nel' : g.kcal > g.ob ? 'sopra' : 'sotto'} ${g.k === oggi ? 'oggi' : ''}">${g.d}${g.vuoto ? '·' : ''}</a>`).join('')}</div>
+      <p class="piccolo"><span class="quadratino" style="background:var(--verde)"></span>nell'obiettivo <span class="quadratino" style="background:var(--giallo)"></span>sopra <span class="quadratino" style="background:var(--accento)"></span>sotto · il punto = giorno vuoto, non contato</p>
       <div class="budget-testa"><span>Peso</span><strong class="num">${pesi.length > 1 ? num1.format(pesi[0].kg) + ' → ' + num1.format(pesi[pesi.length - 1].kg) + ' kg' : '—'}</strong></div></div>${cartaBilancio()}`;
   collegaMese(main);
 }
@@ -241,7 +335,7 @@ function vistaPiano(main, query) {
     grad += `<div class="cb-linea"><div class="cb-riga"><b class="testo-accento">+${g}</b>${l.length ? `<span class="cb-dx num">${segno(CIBO.kcalGradino(D, P, g))} kcal</span>` : '<span class="piccolo">vuoto</span>'}<button type="button" class="lucchetto chiuso testo-accento ${l.length ? '' : 'cb-dx'}" data-gr="${g}">＋</button></div>
       ${l.map(r => `<div class="cb-riga piccolo">${esc(r.Voce)} +${n(r.Grammi)} g · ${CIBO.norm(r.Modo) === 'aumenta' ? 'dove c\'è' : 'aggiunto'}${r.Momento ? ' · ' + esc(String(r.Momento).toLowerCase()) : ''}${r.Giorno ? ' · ' + esc(r.Giorno) : ''}${r.Quando ? ' · ' + esc(r.Quando) : ''}<button type="button" class="lucchetto cb-dx" data-togli-riga="${esc(r.ID)}" aria-label="Togli">✕</button></div>`).join('')}</div>`;
   }
-  main.innerHTML = `<div class="testata"><h1>Piani</h1><span class="piccolo">nel foglio</span></div>${schedeCibo('piano')}${script20() ? '' : nonAttivo()}
+  main.innerHTML = `<div class="testata"><h1>Piani</h1><span class="piccolo">nel foglio</span></div>${schedeCibo('piano')}${script21() ? '' : nonAttivo()}
     <div class="chips">${nomi.map(p => `<button type="button" class="chip ${p === P ? 'attivo' : ''}" data-piano="${esc(p)}">${esc(p)}</button>`).join('')}<button type="button" class="chip" id="cb-nuovo">＋ Nuovo</button>${P ? '<button type="button" class="chip" id="cb-duplica">⧉ Duplica</button>' : ''}</div>
     ${stCibo.cella ? cellaHtml(D, P) : ''}${griglia}${P ? `<div class="cb-due"><div class="carta"><div class="etichetta"><span>Calendario piani</span><span>rotazione ${esc(CIBO.rotazione(D).join(' ⇄ '))}</span></div>${cal}${copiaHtml(D)}</div>
       <div class="carta"><div class="etichetta"><span>Gradini di ${esc(P)}</span><span>ora: +${CIBO.gradino(D, oggi)}</span></div>${grad}</div></div>` : ''}`;
@@ -328,7 +422,7 @@ function vistaAlimenti(main, query) {
   const formP = !p ? '' : `<div class="cb-foglio carta"><label class="campo">Nome del piatto<input id="cb-p-nome" value="${esc(p.nome)}" ${p.vecchio ? 'disabled' : ''}></label>${p.righe.map((r, j) => `<div class="cb-mod"><input list="cb-al-l" data-pr="${j}" data-c="a" value="${esc(r.a)}" placeholder="alimento"><input class="corto-g" inputmode="decimal" data-pr="${j}" data-c="g" value="${esc(r.g)}" placeholder="g"><button type="button" class="piccolo-b" data-pr-via="${j}">✕</button></div>`).join('')}<datalist id="cb-al-l">${tutti.map(z => `<option value="${esc(z.Nome)}">`).join('')}</datalist>
     <div class="azioni"><button type="button" class="piccolo-b" id="cb-p-piu">＋ ingrediente</button><button type="button" class="primario piccolo-b" id="cb-p-ok">Salva</button><button type="button" class="piccolo-b" id="cb-p-no">Annulla</button>${p.vecchio ? '<button type="button" class="piccolo-b testo-rosso" id="cb-p-via">Elimina</button>' : ''}</div></div>`;
   const off = stCibo.off;
-  main.innerHTML = `<div class="testata"><h1>Alimenti</h1><span class="piccolo">${tutti.length} · valori per 100 g</span></div>${schedeCibo('alimenti')}${script20() ? '' : nonAttivo()}
+  main.innerHTML = `<div class="testata"><h1>Alimenti</h1><span class="piccolo">${tutti.length} · valori per 100 g</span></div>${schedeCibo('alimenti')}${script21() ? '' : nonAttivo()}
     <div class="cb-due"><div><div class="carta"><div class="etichetta">Cerca</div><form class="riga-aggiungi" id="cb-f"><input id="cb-q" value="${esc(stCibo.cerca)}" placeholder="cerca…" autocomplete="off"><button class="primario" type="submit">Open Food Facts</button></form>
       ${off ? (off.errore ? `<p class="piccolo testo-giallo">${esc(off.errore)}</p>` : off.attesa ? '<p class="piccolo">cerco…</p>' : `<div class="piccolo">Open Food Facts · "${esc(stCibo.offQ)}"</div>${off.l.map((o, j) => `<div class="cb-riga cb-linea"><span>${esc(o.nome)}<div class="piccolo">${esc(o.conf || '')}${o.micro < CIBO.MICRO.length ? ' <span class="testo-giallo">micro incompleti</span>' : ''}</div></span><span class="cb-dx num">${Math.round(o.kcal)} kcal</span><button type="button" class="piccolo-b" data-off="${j}">Salva</button></div>`).join('') || '<p class="piccolo">Nessun risultato.</p>'}`) : '<p class="piccolo">La lista sotto si filtra mentre scrivi; il pulsante cerca i prodotti confezionati in rete. Senza rete: solo i tuoi alimenti.</p>'}
       <div class="azioni"><button type="button" class="piccolo-b" id="cb-al-nuovo">＋ Alimento a mano</button>${tutti.length < 190 ? '<button type="button" class="piccolo-b" id="cb-base">⬇ Carica la lista base</button>' : ''}</div><p class="piccolo">Valori della lista base: USDA FoodData Central (pubblico dominio); carboidrati senza fibra, come le etichette italiane.</p></div>
@@ -446,7 +540,7 @@ function salvaOFF(x, o, R) {
 function vistaObiettivi(main) {
   const D = datiCibo(), nn = CIBO.SETT.filter(g => CIBO.ind(D).all[CIBO.norm(g)]).length, kA = CIBO.par(D, 'Kcal giorno allenamento', 2400), kR = CIBO.par(D, 'Kcal giorno riposo', 2200);
   const f = (p, t, u, def) => `<label class="campo-riga">${t}<span class="cb-riga"><input data-par="${esc(p)}" inputmode="decimal" class="corto-g" value="${esc(String(par(p) == null ? (def == null ? '' : def) : par(p)).replace('.', ','))}" placeholder="—"><span class="piccolo">${u}</span></span></label>`;
-  main.innerHTML = `<div class="testata"><h1>Obiettivi</h1><span class="piccolo">nei Parametri del foglio</span></div>${schedeCibo('obiettivi')}${script20() ? '' : nonAttivo()}
+  main.innerHTML = `<div class="testata"><h1>Obiettivi</h1><span class="piccolo">nei Parametri del foglio</span></div>${schedeCibo('obiettivi')}${script21() ? '' : nonAttivo()}
     <div class="cb-due"><div><div class="carta"><div class="etichetta">Partenza</div><label class="campo-riga">Come da piano dal<input type="date" data-par="Cibo dal" value="${esc(CIBO.dal(D))}"></label><label class="campo-riga">Piani alternati<input data-par="Rotazione piani" value="${esc(par('Rotazione piani') || '')}" placeholder="${esc(CIBO.rotazione(D).join(', '))}"></label><label class="campo-riga">Rotazione dal lunedì<input type="date" data-par="Rotazione dal" value="${esc(String(valoreCampo(par('Rotazione dal'), 'date') || '').slice(0, 10))}"></label><p class="piccolo">I giorni prima restano vuoti.</p></div>
       <div class="carta"><div class="etichetta">Target</div>${f('Kcal giorno allenamento', '<span><b class="testo-accento">A</b> giorno di allenamento</span>', 'kcal')}${f('Kcal giorno riposo', '<span><b>R</b> riposo</span>', 'kcal')}
         <div class="campo-riga"><b>Settimana (${nn} A + ${7 - nn} R)</b><b class="num">${it0(kA * nn + kR * (7 - nn))} kcal</b></div>${f('Proteine min (g)', 'Proteine da', 'g')}${f('Proteine max (g)', 'a', 'g')}${f('Grassi min (g)', 'Grassi da', 'g')}${f('Grassi max (g)', 'a', 'g')}${f('Tolleranza settimana (%)', 'Tolleranza settimana', '%', 5)}</div>

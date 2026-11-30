@@ -26,11 +26,14 @@ let coda = LS.get('coda', []);
 let statoSync = { stato: 'idle', ultimo: LS.get('ultimoSync', null), errore: '' };
 
 const SCHEDE = ['Movimenti', 'Scheda', 'Log', 'Scadenze', 'Spesa', 'Pasti', 'Peso', 'Quaderno', 'Bollette', 'Alimenti', 'Salute', 'Attività', 'Uscite', 'Appunti', 'Sezioni appunti', 'Mobilità', 'Diario mobilità', 'Giorni',
-  'Piatti', 'Piani', 'Calendario piani', 'Cibo giorni', 'Storico cibo'];   // v20
+  'Piatti', 'Piani', 'Calendario piani', 'Cibo giorni', 'Storico cibo',   // v20
+  'Mangiato'];   // v21
 // v11: le righe degli Appunti si inviano solo allo script v11 (quello vecchio le scarterebbe): fino ad allora restano in coda.
 const SCHEDE_V11 = ['Appunti', 'Sezioni appunti'];
 // v20: idem per le schede del cibo
 const SCHEDE_V20 = ['Piatti', 'Piani', 'Calendario piani', 'Cibo giorni'];
+// v21: il diario e "Fissa" delle categorie aspettano lo script 21
+const SCHEDE_V21 = ['Mangiato', 'Categorie'];
 function script11() { return Number((dati && dati.versione) || 0) >= 11; }
 
 function datiVuoti() {
@@ -94,6 +97,7 @@ function toast(msg) {
 function applicaLocale(op) {
   if (op.tipo === 'quaderno') return;
   giorniCambiati();   // v19
+  if (op.scheda === 'Categorie') { const c = (dati.categorie || []).find(x => x.nome === op.id); if (c) c.fissa = op.valori.Fissa; return; }   // v21
   const elenco = dati.schede[op.scheda] || (dati.schede[op.scheda] = []);
   const i = elenco.findIndex(r => r.ID === op.id);
   if (op.tipo === 'elimina') { if (i >= 0) elenco.splice(i, 1); return; }
@@ -157,7 +161,7 @@ async function sincronizza() {
       coda = coda.filter(o => o !== op);
       LS.set('coda', coda);
     }
-    const inviate = coda.filter(o => o.tipo !== 'quaderno' && (SCHEDE_V11.indexOf(o.scheda) < 0 || script11()) && (SCHEDE_V20.indexOf(o.scheda) < 0 || script20()));
+    const inviate = coda.filter(o => o.tipo !== 'quaderno' && (SCHEDE_V11.indexOf(o.scheda) < 0 || script11()) && (SCHEDE_V20.indexOf(o.scheda) < 0 || script20()) && (SCHEDE_V21.indexOf(o.scheda) < 0 || script21()));
     if (inviate.length) {
       inviate.forEach(o => { o._inviata = true; });   // v11: da qui non si uniscono più modifiche a queste operazioni
       await api('sync', { operazioni: inviate });
@@ -412,8 +416,8 @@ function testoGiorni(g) {
 
 // v15.1 (SPEC-v15.1, foto 91-92): Panoramica con l'interruttore "Un mese | Un periodo"; tutta la pagina segue la scelta.
 // Un mese: numeri del mese, andamento giorno per giorno, dove vanno i soldi del mese, fisse e variabili del mese.
-// Un periodo (ultimi 12 mesi, anno, da sempre): quadro, risparmio accumulato, dove vanno i soldi, fisse e variabili,
-// mese per mese con i chip delle categorie (tocco su un mese = "Un mese"). Tocco su una categoria = dettaglio sotto la riga.
+// Un periodo (ultimi 12 mesi, anno, da sempre): quadro, risparmio accumulato, dove vanno i soldi, fisse e variabili
+// (v21: scelte per categoria, senza più "mese per mese" in fondo). Tocco su una categoria = dettaglio sotto la riga.
 // Grafici in SVG fatti a mano (WebView 114 del tablet). Lo stato resta nell'indirizzo (replaceState, senza ridisegni).
 
 const COLORI_CAT = ['#8ab4f8', '#f6ae6b', '#81c995', '#b39ddb', '#e6c86e', '#7fd4ff', '#4fc3a1', '#f48fb1', '#f28b82', '#b0bec5', '#78909c', '#d7a86e', '#9fa8da'];
@@ -421,8 +425,11 @@ const MESI_B = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', '
 const MESI_L = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const statoPan = { chiaveQ: null, modo: 'mese', mese: '', periodo: '12', cat: '' };
 
+/** v21: scelta per categoria (colonna "Fissa"): true, false, oppure '' = automatico (la regola qui sotto, movimento per movimento). */
+function catFissa(nome) { const c = (dati.categorie || []).find(x => x.nome === nome); return c && (c.fissa === true || c.fissa === false) ? c.fissa : ''; }
+function spesaFissa(m) { const f = catFissa(m.c); return f === '' ? fissaAuto(m) : f; }
 /** Spesa "fissa": arriva comunque (rata del mutuo, condominio, utenze, assicurazioni, bollo, telefono e abbonamenti). */
-function spesaFissa(m) {
+function fissaAuto(m) {
   return m.c === 'Telefono e abbonamenti' || /rata mutuo|condominio|iren|soris|polizza|assicurazion|bollo/.test(normalizza(m.t));
 }
 
@@ -487,23 +494,14 @@ function graficoLinea(W, H, punti, opz) {
   return `<svg class="grafico-fin" viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
 }
 
-/** Barre mese per mese: senza categoria entrate (verde) e spese (blu); con una categoria solo le sue spese. Tocco = quel mese. */
-function graficoMesi(W, H, pm, scelto, cat, budget, colore) {
-  const pl = 52, pr = 10, pt = 14, pb = 28, k = pm.length, slot = (W - pl - pr) / Math.max(1, k), bw = Math.min(cat ? 26 : 16, slot * (cat ? 0.5 : 0.32));
-  const max = Math.max(1, budget || 0, ...pm.map(d => cat ? (d.cat[cat] || 0) : Math.max(d.e, d.s))) * 1.08, passo = scalaFin(max);
-  const Y = v => pt + (H - pt - pb) * (1 - v / max);
-  let s = '';
-  for (let v = 0; v < max; v += passo) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#333a43"${v ? ' stroke-dasharray="2 4"' : ''}/><text x="${pl - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="#9aa0a6">${numAsse(v)}</text>`;
-  if (budget) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(budget)}" y2="${Y(budget)}" stroke="#fdd663" stroke-dasharray="5 5" opacity=".7"/><text x="${pl + 4}" y="${Y(budget) - 5}" font-size="12" fill="#fdd663">budget ${eu(budget)}</text>`;
-  pm.forEach((d, i) => {
-    const cx = pl + slot * (i + 0.5), on = d.k === scelto, op = on || !scelto ? 1 : 0.55;
-    if (on) s += `<rect x="${cx - slot / 2 + 2}" y="${pt - 6}" width="${slot - 4}" height="${H - pt - pb + 10}" rx="8" fill="rgba(138,180,248,.08)" stroke="#8ab4f8" stroke-opacity=".6"/>`;
-    if (cat) { const y = d.cat[cat] || 0; s += `<rect x="${cx - bw / 2}" y="${Y(y)}" width="${bw}" height="${Y(0) - Y(y)}" rx="3" fill="${colore}" opacity="${op}"/>`; }
-    else s += `<rect x="${cx - bw - 1}" y="${Y(d.e)}" width="${bw}" height="${Y(0) - Y(d.e)}" rx="3" fill="#81c995" opacity="${op}"/><rect x="${cx + 1}" y="${Y(d.s)}" width="${bw}" height="${Y(0) - Y(d.s)}" rx="3" fill="#8ab4f8" opacity="${op}"/>`;
-    s += `<text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="12" fill="${on ? '#e8eaed' : '#9aa0a6'}">${k > 14 && i % 2 ? '' : mb(d.k)}</text>`;
-    s += `<rect data-pan-mese="${d.k}" x="${cx - slot / 2}" y="0" width="${slot}" height="${H}" fill="transparent" style="cursor:pointer"/>`;
-  });
-  return `<svg class="grafico-fin" viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
+/** v21: "✎ Cosa è fisso": per ogni categoria di spesa automatico / fissa / variabile, con la quota fissa nel periodo mostrato. */
+function cosaFisso(mov, ms) {
+  const tot = {}, fis = {};
+  mov.forEach(m => { if (m.tipo === 'Spesa' && ms.indexOf(m.d.slice(0, 7)) >= 0) { tot[m.c] = (tot[m.c] || 0) - m.v; if (spesaFissa(m)) fis[m.c] = (fis[m.c] || 0) - m.v; } });
+  const cats = (dati.categorie || []).filter(c => (c.tipo || 'Spesa') === 'Spesa');
+  return `<div class="cosa-fisso">${cats.map(c => { const f = catFissa(c.nome), q = tot[c.nome] > 0 ? Math.round((fis[c.nome] || 0) / tot[c.nome] * 100) : 0;
+    return `<div class="cb-riga cb-linea"><span>${esc(c.nome)}<div class="piccolo">${f === '' ? (tot[c.nome] > 0 ? 'fissa al ' + q + '%' : 'nessuna spesa qui') : 'scelta da te'}</div></span><span class="segm cb-dx">${[['', 'auto'], [true, 'fissa'], [false, 'variabile']].map(x => `<button type="button" class="${f === x[0] ? 'on' : ''}" data-fissa="${esc(c.nome)}" data-v="${x[0]}">${x[1]}</button>`).join('')}</span></div>`; }).join('')}
+    <p class="piccolo">auto = movimento per movimento (rata, condominio, utenze, assicurazioni, bollo, telefono e abbonamenti). La scelta vale anche per i mesi passati.</p></div>`;
 }
 
 /** Striscia dei mesi sotto il selettore (vista "Un mese"): barre della spesa, gialle sopra budget; tocco = quel mese. */
@@ -677,15 +675,15 @@ function disegnaFinanze(main) {
   mov.forEach(m => {
     if (m.tipo !== 'Spesa' || !spesaFissa(m) || ms.indexOf(m.d.slice(0, 7)) < 0) return;
     const t = normalizza(m.t);
-    const nome = /rata mutuo/.test(t) ? 'Rata del mutuo' : /condominio box|box/.test(t) && /condominio/.test(t) ? 'Condominio box' : /condominio/.test(t) ? 'Condominio casa'
+    const nome = catFissa(m.c) === true ? m.c : /rata mutuo/.test(t) ? 'Rata del mutuo' : /condominio box|box/.test(t) && /condominio/.test(t) ? 'Condominio box' : /condominio/.test(t) ? 'Condominio casa'
       : /iren/.test(t) ? 'Iren (luce e gas)' : /soris/.test(t) ? 'Rifiuti (Soris)' : /polizza|assicurazion/.test(t) ? 'Assicurazioni' : /bollo/.test(t) ? 'Bollo auto' : 'Telefono e abbonamenti';
     voci[nome] = (voci[nome] || 0) - m.v;
   });
   const vk = Object.keys(voci).filter(k => voci[k] > 0.5).sort((p1, p2) => voci[p2] - voci[p1]);
   const serieVar = (unMese ? pmT.slice(-12) : pm).map(y => ({ x: mb(y.k), y: y.s - y.fis }));
   const medVar = base.reduce((t, y) => t + y.s - y.fis, 0) / base.length;
-  h += `<h2>Fisse e variabili</h2><p class="piccolo sotto-h2">quelle che arrivano comunque (rata, condominio, utenze, assicurazioni, bollo, telefono e abbonamenti) e quelle che decidi tu</p>
-    <div class="carta fisse-var"><div>
+  h += `<h2>Fisse e variabili</h2><p class="piccolo sotto-h2">quelle che arrivano comunque e quelle che decidi tu</p>
+    <div class="carta"><div class="cb-riga"><button type="button" class="piccolo-b cb-dx" id="fisse-apri" aria-expanded="${!!st.fisse}">✎ Cosa è fisso</button></div>${st.fisse ? cosaFisso(mov, ms) : ''}<div class="fisse-var"><div>
       <div class="etichetta">Fisse ${eu(F)} · variabili ${eu(S - F)}</div>
       <div class="barra-fv"><span style="width:${F / Sx * 100}%;background:#8ab4f8"></span><span style="width:${100 - F / Sx * 100}%;background:#f6ae6b"></span></div>
       ${unMese ? `<div class="riga2">variabili del mese <strong class="${S - F > medVar ? 'testo-giallo' : 'testo-verde'}">${medVar ? piuMeno((S - F - medVar) / medVar) : '—'}</strong> rispetto alla media (${eu(medVar)})</div>`
@@ -693,15 +691,7 @@ function disegnaFinanze(main) {
       <div class="etichetta" style="margin-top:14px">Variabili mese per mese</div>
       ${graficoLinea(440, 150, serieVar, { col: '#f6ae6b', ogni: 3, rif: medVar, rifTesto: 'media' })}
       ${unMese ? '' : `<p class="piccolo">Le variabili sono il margine vero: <strong>−10%</strong> vale <strong>${eu((S - F) * 0.1 / nM * 12)} all'anno</strong>.</p>`}</div>
-      <ul class="elenco">${vk.length ? vk.map(k => `<li><div class="corpo">${k}</div><div class="num">${eu(voci[k])}${unMese ? '' : ` <span class="piccolo">· ${eu(voci[k] / nM)}/mese</span>`}</div></li>`).join('') : '<li class="vuoto">Nessuna spesa fissa.</li>'}</ul></div>`;
-
-  // ── solo nel periodo: mese per mese con le categorie (tocco su un mese = "Un mese") ──
-  if (!unMese) {
-    const c = st.cat, catsP = cats.slice();
-    h += `<h2>Mese per mese</h2><p class="piccolo sotto-h2">${c ? `spese di <strong style="color:${info(c).col}">${esc(c)}</strong>` : 'entrate <span class="pallino" style="background:#81c995"></span> spese <span class="pallino" style="background:#8ab4f8"></span>'} · tocca un mese per aprirlo</p>
-      <div class="chips"><button type="button" class="chip ${c ? '' : 'attivo'}" data-pan-filtro="">Tutte</button>${catsP.map(k => `<button type="button" class="chip ${c === k ? 'attivo' : ''}" data-pan-filtro="${esc(k)}"><span class="pallino" style="background:${info(k).col}"></span>${esc(k)}</button>`).join('')}</div>
-      <div class="carta">${graficoMesi(940, 230, pm, '', c, c ? info(c).budget : budget, c ? info(c).col : '')}</div>`;
-  }
+      <ul class="elenco">${vk.length ? vk.map(k => `<li><div class="corpo">${k}</div><div class="num">${eu(voci[k])}${unMese ? '' : ` <span class="piccolo">· ${eu(voci[k] / nM)}/mese</span>`}</div></li>`).join('') : '<li class="vuoto">Nessuna spesa fissa.</li>'}</ul></div></div>`;
 
   h += sezioneMutuo();   // v18.1
   h += `${sezioneDaAssegnare()}${bottonePenna('Movimenti')}`;
@@ -870,7 +860,14 @@ function collegaFinanze(main) {
   });
   $$('[data-pan-mese]', main).forEach(r => { r.onclick = () => { const passa = st.modo !== 'mese'; st.modo = 'mese'; st.mese = r.dataset.panMese; ridisegna(); if (passa) window.scrollTo(0, 0); }; });
   $$('[data-pan-cat]', main).forEach(r => { r.onclick = () => { st.cat = st.cat === r.dataset.panCat ? '' : r.dataset.panCat; ridisegna(); }; });
-  $$('[data-pan-filtro]', main).forEach(b => { b.onclick = () => { st.cat = b.dataset.panFiltro; ridisegna(); }; });
+  const fa = $('#fisse-apri', main);
+  if (fa) fa.onclick = () => { st.fisse = !st.fisse; ridisegna(); };
+  $$('[data-fissa]', main).forEach(b => { b.onclick = () => {
+    if (!script21()) { toast('Serve lo script del foglio versione 21: non salvato'); return; }
+    const v = b.dataset.v;
+    salva('Categorie', { 'Fissa': v === '' ? '' : v === 'true' }, b.dataset.fissa);
+    ridisegna();
+  }; });
   collegaDaAssegnare(main);
 }
 
@@ -3903,7 +3900,7 @@ function cartaBilancio(soloCalorie) {
   if (b && !soloCalorie) h += `<div class="carta bordo-verde" style="margin-top:12px"><div class="etichetta">⌚ Bilancio della settimana</div>
     <div class="budget-testa"><span>mangiate ${intIt(b.mangiate)} − consumate ${intIt(b.consumate)}</span>
     <strong class="${b.bilancio <= 0 ? 'testo-verde' : 'testo-giallo'}">${b.bilancio > 0 ? '+' : b.bilancio < 0 ? '−' : ''}${intIt(Math.abs(b.bilancio))} kcal</strong></div>
-    <p class="piccolo">≈ ${b.kg > 0 ? '+' : b.kg < 0 ? '−' : ''}${String(Math.abs(b.kg).toFixed(2)).replace('.', ',')} kg (7.700 kcal ≈ 1 kg) · consumo dall'orologio, ${b.giorni} giorni</p></div>`;
+    <p class="piccolo">≈ ${b.kg > 0 ? '+' : b.kg < 0 ? '−' : ''}${String(Math.abs(b.kg).toFixed(2)).replace('.', ',')} kg (7.700 kcal ≈ 1 kg) · consumo dall'orologio, ${b.giorni} giorni con il diario compilato (un giorno segnato a metà falsa il conto)</p></div>`;
   if (c) h += c.ok ? `<div class="carta" style="margin-top:12px"><div class="etichetta">Calorie · consumo reale</div>
       <p class="piccolo">dopo ${c.settimane} settimane di pasti, peso e orologio</p>
       <div class="griglia-3"><div><div class="piccolo">consumi davvero</div><div class="grande num">${intIt(c.reale)}</div><div class="piccolo">kcal/giorno</div></div>

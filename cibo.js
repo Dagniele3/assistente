@@ -1,6 +1,6 @@
 // v20 (SPEC v20 §5.5): motore del cibo. Solo calcoli, niente pagina e niente foglio: lo stesso testo è copiato in
 // apps-script/Codice.gs tra "CIBO-INIZIO" e "CIBO-FINE" (strumenti/prova-cibo-v20.js controlla che siano uguali).
-// D = { alimenti, piatti, piani, calendario, giorni, storico, uscite, scheda, peso, par }: righe come oggetti, date "aaaa-mm-gg".
+// D = { alimenti, piatti, piani, calendario, giorni, storico, uscite, scheda, peso, mangiato, par }: righe come oggetti, date "aaaa-mm-gg".
 // CIBO-INIZIO
 var CIBO = (function () {
   var MOMENTI = ['Colazione', 'Metà mattina', 'Pranzo', 'Metà pomeriggio', 'Cena', 'Dopo cena'];
@@ -33,7 +33,7 @@ var CIBO = (function () {
   /** Indici (una volta sola per D: chi cambia i dati crea un D nuovo). */
   function ind(D) {
     if (D._i) return D._i;
-    var x = { al: {}, piatti: {}, cal: {}, giorni: {}, storico: {}, uscite: {}, all: {}, fascia: {}, piani: {}, peso: {} };
+    var x = { al: {}, piatti: {}, cal: {}, giorni: {}, storico: {}, uscite: {}, all: {}, fascia: {}, piani: {}, peso: {}, mang: {} };
     (D.alimenti || []).forEach(function (a) { if (vero(a['Per 100 g']) && pieno(a.Nome)) x.al[norm(a.Nome)] = a; });
     (D.piatti || []).forEach(function (r) { if (pieno(r.Piatto) && pieno(r.Alimento)) (x.piatti[norm(r.Piatto)] = x.piatti[norm(r.Piatto)] || []).push(r); });
     (D.calendario || []).forEach(function (r) { var k = data(r['Lunedì']); if (k && pieno(r.Piano)) x.cal[k] = String(r.Piano).trim(); });
@@ -42,6 +42,7 @@ var CIBO = (function () {
       x.giorni[k].sort(function (a, b) { var m = String(a['Modificato il'] || ''), q = String(b['Modificato il'] || ''); return m < q ? -1 : m > q ? 1 : 0; });
     });
     (D.storico || []).forEach(function (r) { var k = data(r.Data); if (k) x.storico[k] = r; });
+    (D.mangiato || []).forEach(function (r) { var k = data(r.Data); if (k && pieno(r.Voce)) (x.mang[k] = x.mang[k] || []).push(r); });
     (D.uscite || []).forEach(function (u) { var k = data(u.Data); if (k) x.uscite[k] = Math.max(x.uscite[k] || 0, num(u['Dislivello (m)'])); });
     (D.scheda || []).forEach(function (e) {
       var g = norm(e.Giorno);
@@ -56,6 +57,9 @@ var CIBO = (function () {
 
   function dal(D) { return data(testo(D, 'Cibo dal', '')); }
   function attivo(D, k) { var d = dal(D); return !!d && k >= d && (D.piani || []).length > 0; }
+  /** v21: dal giorno "Diario dal" conta il mangiato (scheda Mangiato); prima vale il piano con le eccezioni, come nella v20. */
+  function diarioDal(D) { return data(testo(D, 'Diario dal', '')); }
+  function conDiario(D, k) { var d = diarioDal(D); return !!d && k >= d; }
   function nomiPiani(D) { var out = [], v = {}; (D.piani || []).forEach(function (r) { var n = String(r.Piano || '').trim(); if (n && !v[norm(n)]) { v[norm(n)] = 1; out.push(n); } }); return out; }
   function rotazione(D) {
     var r = testo(D, 'Rotazione piani', '').split(',').map(function (s) { return s.trim(); }).filter(String);
@@ -188,13 +192,77 @@ var CIBO = (function () {
     var b = !attivo(D, k) ? [] : st && pieno(st.Voci) && !rifai ? json(st.Voci, []).map(function (z) {
       return { m: z[0], voce: z[1], g: num(z[2]), tipo: tipoVoce(D, { Voce: z[1] }), rid: '', aum: 0, extra: z[3] || null };
     }) : base(D, k, i);
-    var voci = applica(D, b, righe), tot = zero(), manca = [], inc = [], pr = promossi(i.tipo, i.fascia);
+    var nuovo = conDiario(D, k), voci = applica(D, b, nuovo ? [] : righe), tot = zero(), manca = [], inc = [], pr = promossi(i.tipo, i.fascia);
     voci.forEach(function (v) { var q = nutri(D, v); v.t = q.t; somma(tot, q.t); manca = manca.concat(q.manca); inc = inc.concat(q.inc); });
     // i totali di un giorno chiuso non cambiano se cambiano gli alimenti; si ricalcolano solo se è stato corretto dopo la chiusura
     var corretto = st && (rifai || righe.some(function (r) { return String(r['Modificato il'] || '') > String(st['Modificato il'] || ''); }));
+    if (st && !nuovo && pieno(st.Nutrienti) && !corretto) { var s = json(st.Nutrienti, null); if (s) { tot = Object.assign(zero(), s); inc = json(st['Voci incomplete'], inc); } }
+    return { k: k, info: i, voci: voci, base: b, tot: tot, mangiate: nuovo ? (st && pieno(st['Kcal piano']) && !rifai ? num(st['Kcal piano']) : tot.kcal) : tot.kcal + (attivo(D, k) ? i.bonus : 0), manca: unici(manca), inc: unici(inc), pre: pr[0], post: pr[1],
+      eccezioni: nuovo ? 0 : righe.filter(ecc).length, attivo: attivo(D, k), chiuso: !!st, corretto: !!corretto };
+  }
+
+  // ── Diario del mangiato (v21) ──
+  function slug(s) { return norm(s).replace(/[^a-z0-9]+/g, '_').slice(0, 50); }
+  /** Voci del piano come vanno nel diario: i grammi in più di un gradino dentro un piatto diventano una voce a parte. ID fissi. */
+  function vociDaCopiare(D, k, voci) {
+    var visti = {}, out = [];
+    function agg(m, voce, tipo, g) {
+      var q = m + '|' + slug(voce), n = visti[q] = (visti[q] || 0) + 1;
+      if (g > 0) out.push({ id: 'MAN-' + k + '-' + slug(m) + '-P-' + slug(voce) + (n > 1 ? '-' + n : ''), m: m, voce: voce, tipo: tipo, g: Math.round(g * 10) / 10 });
+    }
+    voci.forEach(function (v) {
+      var extra = v.extra || {}, e = Object.keys(extra).reduce(function (s, n) { return s + extra[n]; }, 0);
+      agg(v.m, v.voce, v.tipo, v.g - e);
+      Object.keys(extra).forEach(function (n) { var a = ind(D).al[n]; agg(v.m, a ? String(a.Nome) : n, 'alimento', extra[n]); });
+    });
+    return out;
+  }
+  /** Ciò che si è mangiato: { voci, tot, kcal, vuoto, nuovo, g (giornata del piano), … }. Prima di "Diario dal" = la giornata della v20. */
+  function diario(D, k) {
+    var g = giornata(D, k), x = ind(D), st = x.storico[k], righe = x.mang[k];
+    var r = { k: k, g: g, info: g.info, attivo: g.attivo, nuovo: conDiario(D, k), piano: g.mangiate };
+    if (!r.nuovo) return Object.assign(r, { voci: g.voci, tot: g.tot, kcal: g.mangiate, vuoto: !g.attivo, manca: g.manca, inc: g.inc });
+    var voci = righe ? righe.filter(function (z) { return !vero(z.Tolto) && trovaMomento(z.Momento) && num(z.Grammi) > 0; }).map(function (z) {
+      return { id: String(z.ID || ''), m: trovaMomento(z.Momento), voce: String(z.Voce).trim(), tipo: tipoVoce(D, { Voce: z.Voce, 'Tipo voce': z['Tipo voce'] }), g: num(z.Grammi), origine: norm(z.Origine) === 'piano' ? 'piano' : 'mio' };
+    }) : st ? json(st.Mangiato, []).map(function (z) { return { id: '', m: z[0], voce: z[1], g: num(z[2]), tipo: tipoVoce(D, { Voce: z[1] }), origine: z[3] }; }) : [];
+    voci = voci.map(function (v, n) { return { v: v, n: n }; }).sort(function (a, b) { return MOMENTI.indexOf(a.v.m) - MOMENTI.indexOf(b.v.m) || a.n - b.n; }).map(function (z) { return z.v; });
+    var tot = zero(), manca = [], inc = [];
+    voci.forEach(function (v) { var q = nutri(D, v); v.t = q.t; somma(tot, q.t); manca = manca.concat(q.manca); inc = inc.concat(q.inc); });
+    // giorno chiuso: i totali congelati valgono finché le voci non cambiano
+    var corretto = st && (righe || []).some(function (z) { return String(z['Modificato il'] || '') > String(st['Modificato il'] || ''); });
     if (st && pieno(st.Nutrienti) && !corretto) { var s = json(st.Nutrienti, null); if (s) { tot = Object.assign(zero(), s); inc = json(st['Voci incomplete'], inc); } }
-    return { k: k, info: i, voci: voci, base: b, tot: tot, mangiate: tot.kcal + (attivo(D, k) ? i.bonus : 0), manca: unici(manca), inc: unici(inc), pre: pr[0], post: pr[1],
-      eccezioni: righe.filter(ecc).length, attivo: attivo(D, k), chiuso: !!st, corretto: !!corretto };
+    return Object.assign(r, { voci: voci, tot: tot, kcal: tot.kcal, vuoto: !g.attivo || !voci.length, manca: unici(manca), inc: unici(inc) });
+  }
+  function rigaMangiato(k, v, origine, tolto) {
+    return { scheda: 'Mangiato', id: v.id, valori: { 'Data': k, 'Momento': v.m, 'Tipo voce': v.tipo, 'Voce': v.voce, 'Grammi': v.g, 'Origine': origine, 'Tolto': !!tolto } };
+  }
+  /** "✓ come da piano" di un momento: acceso = copia le voci del piano; spento = toglie solo quelle copiate. */
+  function opsComeDaPiano(D, k, m, acceso) {
+    var d = diario(D, k);
+    if (!acceso) return d.voci.filter(function (v) { return v.m === m && v.origine === 'piano' && v.id; }).map(function (v) { return rigaMangiato(k, v, 'piano', true); });
+    return vociDaCopiare(D, k, d.g.voci).filter(function (v) { return v.m === m; }).map(function (v) { return rigaMangiato(k, v, 'piano', false); });
+  }
+  /** Voci copiate dal piano e poi cambiate (prima di toglierle si chiede conferma). */
+  function copiateCambiate(D, k, m) {
+    var d = diario(D, k), p = {};
+    vociDaCopiare(D, k, d.g.voci).forEach(function (v) { p[v.id] = v.g; });
+    return d.voci.filter(function (v) { return v.m === m && v.origine === 'piano' && p[v.id] !== undefined && Math.abs(p[v.id] - v.g) > 0.05; });
+  }
+  /** Grammi che servono per pareggiare le voci del piano di quel momento: stesso gruppo = nutriente guida, altrimenti kcal. Al massimo 3. */
+  function pareggia(D, voce, voci) {
+    var x = ind(D), a = x.al[norm(voce)], gr = a ? norm(a.Gruppo) : '', cento = nutri(D, { voce: voce, tipo: tipoVoce(D, { Voce: voce }), g: 100 }).t;
+    return voci.map(function (v) {
+      var b = v.tipo === 'piatto' ? null : x.al[norm(v.voce)], stesso = !!(a && b && gr && norm(b.Gruppo) === gr), guida = (stesso && GUIDA[gr]) || 'kcal';
+      return { voce: v.voce, qui: v.g, gr: cento[guida] > 0 ? Math.round(nutri(D, v).t[guida] / cento[guida] * 100 / 5) * 5 : 0, guida: guida, stesso: stesso };
+    }).filter(function (o) { return o.gr > 0 && o.gr <= 1500; }).sort(function (p, q) { return (q.stesso ? 1 : 0) - (p.stesso ? 1 : 0); }).slice(0, 3);
+  }
+  /** Usati di recente: [{ voce, tipo, g }], il più recente prima. */
+  function recenti(D, n) {
+    var v = {};
+    return (D.mangiato || []).filter(function (r) { return pieno(r.Voce) && !vero(r.Tolto); }).slice().sort(function (a, b) {
+      var p = String(a['Modificato il'] || ''), q = String(b['Modificato il'] || ''); return p > q ? -1 : p < q ? 1 : 0;
+    }).filter(function (r) { var q = norm(r.Voce); if (v[q] || !(ind(D).al[q] || ind(D).piatti[q])) return false; return (v[q] = 1); }).slice(0, n)
+      .map(function (r) { return { voce: String(r.Voce).trim(), tipo: tipoVoce(D, r), g: num(r.Grammi) }; });
   }
 
   /** Alimenti dello stesso gruppo con i grammi che pareggiano il nutriente guida (arrotondati a 5). */
@@ -223,22 +291,33 @@ var CIBO = (function () {
     testo(D, 'Riferimenti micro', '').split(';').forEach(function (s) { var p = s.split('='); if (p.length === 2 && num(String(p[1]).replace('%', '')) > 0) o[norm(p[0])] = { v: num(String(p[1]).replace('%', '').trim()), pct: p[1].indexOf('%') >= 0 }; });
     return o;
   }
-  /** Settimana di k: giorni, kcal contro obiettivo, macro medi, micro medi con lo stato. */
-  function settimana(D, k) {
-    var l = lunedi(k), gg = [], t = zero(), n = 0, kc = 0, ob = 0, inc = [], manca = [];
+  /**
+   * Settimana di k: giorni, kcal contro obiettivo, macro, micro medi con lo stato. v21: kcal, tot = mangiato fino a oggi; obiettivo, obM = settimana
+   * intera; scarto = giorni chiusi e non vuoti; media e micro = mangiato per passati e oggi (vuoti esclusi), piano per i futuri.
+   */
+  function settimana(D, k, oggi) {
+    var l = lunedi(k), gg = [], t = zero(), n = 0, kc = 0, ob = 0, inc = [], manca = [], nuova = !!oggi && conDiario(D, sposta(l, 6));
+    var tt = zero(), obM = { p: 0, c: 0, g: 0 }, kcC = 0, obC = 0, chiusi = 0, vuoti = 0;
     for (var j = 0; j < 7; j++) {
-      var d = giornata(D, sposta(l, j));
-      gg.push({ k: d.k, tipo: d.info.tipo, fascia: d.info.fascia, kcal: d.mangiate, bonus: d.info.bonus, obiettivo: d.info.obiettivo, attivo: d.attivo, p: d.tot.p, c: d.tot.c, g: d.tot.g, piano: d.info.piano });
+      var d = diario(D, sposta(l, j)), futuro = nuova && d.k > oggi, f = d.info, tg = target(D, f.obiettivo);
+      var q = futuro ? d.g : d, vuoto = nuova && d.nuovo && !futuro && d.vuoto;
+      gg.push({ k: d.k, tipo: f.tipo, fascia: f.fascia, kcal: futuro ? 0 : d.kcal, bonus: f.bonus, obiettivo: f.obiettivo, attivo: d.attivo, p: q.tot.p, c: q.tot.c, g: q.tot.g, piano: f.piano,
+        kcalPiano: d.piano, vuoto: vuoto, futuro: futuro, nuovo: d.nuovo });
       if (!d.attivo) continue;
-      n++; somma(t, d.tot); kc += d.mangiate; ob += d.info.obiettivo; inc = inc.concat(d.inc); manca = manca.concat(d.manca);
+      ob += f.obiettivo; obM.p += tg.p; obM.c += tg.c; obM.g += tg.g;
+      if (!futuro) { kc += d.kcal; somma(tt, d.tot); }
+      if (vuoto) { if (d.k < oggi) vuoti++; continue; }
+      if (!futuro && (!nuova || d.k < oggi)) { chiusi++; kcC += d.kcal; obC += f.obiettivo; }
+      n++; somma(t, q.tot); inc = inc.concat(q.inc); manca = manca.concat(q.manca);
     }
-    var m = somma(zero(), t, n ? 1 / n : 0), rif = riferimenti(D), toll = par(D, 'Tolleranza settimana (%)', 5), scarto = ob ? (kc / ob - 1) * 100 : 0;
+    var m = somma(zero(), t, n ? 1 / n : 0), rif = riferimenti(D), toll = par(D, 'Tolleranza settimana (%)', 5), scarto = obC ? (kcC / obC - 1) * 100 : 0;
     var micro = MICRO.map(function (x) {
       var f = rif[x[0]], v = m[x[0]], r = f ? (f.pct ? m.kcal * f.v / 100 / (x[0] === 'saturi' || x[0] === 'omega3' ? 9 : 4) : f.v) : 0, tetto = TETTI.indexOf(x[0]) >= 0;
       return { id: x[0], nome: x[2], unita: (x[1].match(/\((.+)\)/) || [])[1], v: v, rif: r, tetto: tetto, stato: !r ? '' : tetto ? (v > r ? 'sopra' : 'ok') : v < r ? 'basso' : 'ok' };
     });
-    return { lun: l, giorni: gg, n: n, kcal: kc, obiettivo: ob, scarto: scarto, stato: !n ? '' : Math.abs(scarto) <= toll ? 'ok' : scarto > 0 ? 'sopra' : 'sotto',
-      media: m, micro: micro, inc: unici(inc), manca: unici(manca), piano: pianoDi(D, l), gradino: gradino(D, k) };
+    return { lun: l, giorni: gg, n: n, kcal: kc, obiettivo: ob, scarto: scarto, stato: !chiusi ? '' : Math.abs(scarto) <= toll ? 'ok' : scarto > 0 ? 'sopra' : 'sotto',
+      media: m, micro: micro, inc: unici(inc), manca: unici(manca), piano: pianoDi(D, l), gradino: gradino(D, k),
+      nuova: nuova, tot: tt, obM: obM, chiusi: chiusi, vuoti: vuoti };
   }
 
   function mediaPeso(D, lun) { var x = ind(D), s = 0, c = 0; for (var j = 0; j < 7; j++) { var v = x.peso[sposta(lun, j)]; if (v) { s += v; c++; } } return { m: c ? s / c : 0, c: c }; }
@@ -372,11 +451,21 @@ var CIBO = (function () {
     for (l = ds(verso) === 0 ? verso : sposta(lunedi(verso), 7); l <= fino && out.length < 60; l = sposta(l, 7)) out.push({ lun: l, piano: seq[out.length % seq.length], prima: pianoDi(D, l), mano: !!ind(D).cal[l] });
     return out;
   }
+  /** v21: nutrienti del mangiato, con accanto il piano di quel giorno. Giorno senza segni = kcal vuote, non zero. */
+  function congelaDiario(D, k) {
+    var d = diario(D, k), g = d.g, t = {}, v = d.vuoto, r0 = function (n) { return v ? '' : Math.round(n); };
+    Object.keys(d.tot).forEach(function (x) { t[x] = Math.round(d.tot[x] * 100) / 100; });
+    return { id: 'STC-' + k, valori: { 'Data': k, 'Piano': g.info.piano, 'Gradino': g.info.gradino, 'Tipo': g.info.tipo, 'Fascia': g.info.fascia, 'Bonus': g.info.bonus,
+      'Kcal': r0(d.kcal), 'Proteine (g)': r0(t.p), 'Carboidrati (g)': r0(t.c), 'Grassi (g)': r0(t.g), 'Nutrienti': v ? '' : JSON.stringify(t),
+      'Voci': JSON.stringify(g.base.map(function (z) { return z.extra ? [z.m, z.voce, z.g, z.extra] : [z.m, z.voce, z.g]; })), 'Voci incomplete': JSON.stringify(d.inc),
+      'Mangiato': JSON.stringify(d.voci.map(function (z) { return [z.m, z.voce, z.g, z.origine]; })), 'Kcal piano': Math.round(d.piano), 'Fonte': v ? 'nessun segno' : 'diario' } };
+  }
   /** Riga di "Storico cibo" per congelare il giorno. */
   function congela(D, k) {
     // se il giorno era già chiuso i totali si rifanno sempre (una modifica fatta senza rete può arrivare dopo la chiusura)
     var x = ind(D), st = x.storico[k];
     if (st) x.storico[k] = Object.assign({}, st, { Nutrienti: '' });
+    if (conDiario(D, k)) return congelaDiario(D, k);
     var d = giornata(D, k), t = {};
     Object.keys(d.tot).forEach(function (x) { t[x] = Math.round(d.tot[x] * 100) / 100; });
     return { id: 'STC-' + k, valori: { 'Data': k, 'Piano': d.info.piano, 'Gradino': d.info.gradino, 'Tipo': d.info.tipo, 'Fascia': d.info.fascia, 'Bonus': d.info.bonus,
@@ -387,6 +476,7 @@ var CIBO = (function () {
   return { MOMENTI: MOMENTI, SETT: SETT, MACRO: MACRO, MICRO: MICRO, GRUPPI: GRUPPI, GUIDA: GUIDA, norm: norm, num: num, vero: vero, sposta: sposta, tra: tra, ds: ds, lunedi: lunedi, data: data, par: par,
     ind: ind, dal: dal, attivo: attivo, nomiPiani: nomiPiani, rotazione: rotazione, pianoDi: pianoDi, gradino: gradino, info: info, base: base, giornata: giornata, nutri: nutri, ingredienti: ingredienti,
     pesoPiatto: pesoPiatto, voceDa: voceDa, equivalenti: equivalenti, target: target, riferimenti: riferimenti, settimana: settimana, verdetto: verdetto, gradinoMax: gradinoMax, righeGradino: righeGradino, kcalGradino: kcalGradino,
-    giorniSpesa: giorniSpesa, spesa: spesa, idEcc: idEcc, opsGiorno: opsGiorno, opsPiano: opsPiano, opsDuplica: opsDuplica, idCal: idCal, copiaPeriodo: copiaPeriodo, congela: congela };
+    giorniSpesa: giorniSpesa, spesa: spesa, idEcc: idEcc, opsGiorno: opsGiorno, opsPiano: opsPiano, opsDuplica: opsDuplica, diarioDal: diarioDal, conDiario: conDiario, diario: diario, vociDaCopiare: vociDaCopiare, rigaMangiato: rigaMangiato, opsComeDaPiano: opsComeDaPiano, copiateCambiate: copiateCambiate,
+    pareggia: pareggia, recenti: recenti, tipoVoce: tipoVoce, idCal: idCal, copiaPeriodo: copiaPeriodo, congela: congela };
 })();
 // CIBO-FINE
