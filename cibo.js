@@ -379,7 +379,9 @@ var CIBO = (function () {
       if (a && vero(a.Dispensa)) { disp.push(nome); return; }
       var conf = a ? num(a['Confezione (g)']) : 0, cn = a ? String(a['Confezione (nome)'] || '').trim() : '', g = Math.round(tot[q]);
       var c = conf > 0 ? Math.max(1, Math.ceil(Math.round(tot[q] * 10) / 10 / conf)) : 0;
-      voci.push({ id: 'PIA-' + da + '-' + q.replace(/[^a-z0-9]+/g, '-').slice(0, 50), articolo: nome, serve: g, quantita: c ? (cn ? c + ' × ' + cn : c + ' da ' + conf + ' g') : g + ' g', gruppo: a ? norm(a.Gruppo) : '' });
+      voci.push({ id: 'PIA-' + da + '-' + q.replace(/[^a-z0-9]+/g, '-').slice(0, 50), articolo: nome, serve: g,
+        // v22: prima i grammi che servono, la confezione solo come indicazione (prima "1 × vaschetta da 500 g" per 150 g)
+        quantita: g + ' g' + (c ? ' (' + (c > 1 ? c + ' × ' : '') + (!cn || /^da /.test(cn) ? 'confezione ' + (cn || 'da ' + conf + ' g') : cn) + ')' : ''), gruppo: a ? norm(a.Gruppo) : '' });
     });
     voci.sort(function (a, b) { return GRUPPI.indexOf(b.gruppo) - GRUPPI.indexOf(a.gruppo) || (a.articolo < b.articolo ? -1 : 1); });
     return { voci: voci, dispensa: disp.sort() };
