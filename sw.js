@@ -16,7 +16,7 @@
 // v19: Home nuova, griglia della settimana (giorni.js), Appunti con link e foto incollate.
 // v20: cibo a piani (cibo.js = calcoli, cibo-vista.js = pagine), Spesa in due sezioni.
 // v21: diario del mangiato, fisse e variabili per categoria.
-const CACHE = 'assistente-v21.1';
+const CACHE = 'assistente-v23';
 const FILE = ['./', './index.html', './app.css', './appunti.js', './giorni.js', './cibo.js', './cibo-vista.js', './alimenti-base.js', './app.js', './disegni-mob.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 // pagine che hanno risposto "gestisco" (si ricaricano da sole, in modo sicuro)
