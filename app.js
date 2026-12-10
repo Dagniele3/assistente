@@ -281,7 +281,14 @@ function calcFinanze(mese) {
   const finePrec = chiave(new Date(y, m - 1, Math.min(g, giorniPrec)));
   const speso = uscite(inizio, fine);
   const spesoPrec = uscite(inizioPrec, finePrec);
-  const proiezione = inCorso ? speso / g * giorniMese : speso;
+  // v23.1: le spese fisse già arrivate (rata, condominio, utenze… vedi "Cosa è fisso") contano una volta sola;
+  // solo le variabili si allungano a tutto il mese. Prima tutto si moltiplicava e a inizio mese la proiezione era gonfiata.
+  let fisso = 0;
+  righe('Movimenti').forEach(x => {
+    if (!x.Data || x.Data < inizio || x.Data > fine || tipoCat(x.Categoria) !== 'Spesa') return;
+    if (spesaFissa({ c: (x.Categoria || '').trim(), t: x.Descrizione || '' })) fisso -= n(x['Importo (uscite negative)']);
+  });
+  const proiezione = inCorso ? fisso + (speso - fisso) / g * giorniMese : speso;
   const budget = budgetTotale();
   const soglia = numPar('Soglia di attenzione (% del budget)', 0.8);
   let stato = 'neutro';
@@ -430,7 +437,7 @@ function catFissa(nome) { const c = (dati.categorie || []).find(x => x.nome === 
 function spesaFissa(m) { const f = catFissa(m.c); return f === '' ? fissaAuto(m) : f; }
 /** Spesa "fissa": arriva comunque (rata del mutuo, condominio, utenze, assicurazioni, bollo, telefono e abbonamenti). */
 function fissaAuto(m) {
-  return m.c === 'Telefono e abbonamenti' || /rata mutuo|condominio|iren|soris|polizza|assicurazion|bollo/.test(normalizza(m.t));
+  return m.c === 'Telefono e abbonamenti' || /rata mutuo|rata finanziamento|condominio|iren|soris|polizza|assicurazion|bollo/.test(normalizza(m.t));
 }
 
 /** Movimenti semplificati per la Panoramica: d data, v importo, c categoria, t descrizione, tipo Spesa/Entrata/Risparmio. */
