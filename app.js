@@ -1080,7 +1080,8 @@ function schedeFinanze(attiva) {
 }
 
 // Budget dinamico (SPEC v6 §F2) ────────────────────────────
-// Totale = media delle ENTRATE dei 3 mesi chiusi − risparmio programmato. Categorie (Tipo Spesa) collegate a totale fisso:
+// Totale = media delle ENTRATE degli ultimi N mesi chiusi (v23.1: N da 1 a 12, parametro "Budget: mesi della media", di base 3)
+// − risparmio programmato; oppure il totale scritto a mano (parametro "Budget a mano (€)"). Categorie (Tipo Spesa) collegate a totale fisso:
 // alzandone una, le altre non bloccate scendono in proporzione al loro peso. Salvataggio: colonna "Budget mensile (€)"
 // di Categorie (azione budget) e parametro "Risparmio programmato (%)" (azione parametri).
 
@@ -1090,15 +1091,22 @@ const RISPARMI = [5, 10, 15, 20];
 /** Categorie che ricevono un budget: Tipo Spesa, escluso "Da assegnare". */
 function catBudget() { return (dati.categorie || []).filter(c => (c.tipo || 'Spesa') === 'Spesa' && c.nome !== DA_ASSEGNARE); }
 
-/** Spesa per categoria nei 3 mesi chiusi precedenti (per le proporzioni). */
+/** v23.1: mesi chiusi della media (1-12, di base 3) e budget a mano (null = si usa la media). */
+function mesiMedia() { const m = Math.round(Number(par('Budget: mesi della media'))); return m >= 1 && m <= 12 ? m : 3; }
+function budgetAMano() {
+  const v = String(par('Budget a mano (€)') == null ? '' : par('Budget a mano (€)')).replace(',', '.').trim(), x = Number(v);
+  return v !== '' && x > 0 ? Math.round(x) : null;
+}
+
+/** Spesa per categoria negli ultimi N mesi chiusi (per le proporzioni). */
 function spesa3Mesi() {
-  const o = new Date(), da = chiave(new Date(o.getFullYear(), o.getMonth() - 3, 1)), a = chiave(new Date(o.getFullYear(), o.getMonth(), 0));
+  const o = new Date(), da = chiave(new Date(o.getFullYear(), o.getMonth() - mesiMedia(), 1)), a = chiave(new Date(o.getFullYear(), o.getMonth(), 0));
   const out = {};
   catBudget().forEach(c => { out[c.nome] = Math.max(0, uscite(da, a, c.nome)); });
   return out;
 }
 
-/** Budget proporzionali alla spesa dei 3 mesi, arrotondati a 10 € (l'ultimo assorbe l'arrotondamento). */
+/** Budget proporzionali alla spesa degli ultimi N mesi, arrotondati a 10 € (l'ultimo assorbe l'arrotondamento). */
 function proporzioni(totale, bloccate, attuali) {
   const s3 = spesa3Mesi(), nomi = Object.keys(s3);
   const fissi = nomi.filter(x => bloccate[x]).reduce((t, x) => t + (attuali[x] || 0), 0);
@@ -1114,21 +1122,31 @@ function proporzioni(totale, bloccate, attuali) {
   return out;
 }
 
-/** Media entrate dei 3 mesi chiusi, risparmio (%) e totale da spendere; null senza entrate. */
+/** Media entrate degli ultimi N mesi chiusi, risparmio (%) e totale da spendere (o quello a mano); null senza entrate. */
 function budgetDin(rispOverride) {
-  const o = new Date(), da = chiave(new Date(o.getFullYear(), o.getMonth() - 3, 1)), a = chiave(new Date(o.getFullYear(), o.getMonth(), 0));
-  let media = entrate(da, a) / 3;
-  if (!(media > 0) && dati.budgetDinamico) media = dati.budgetDinamico.mediaEntrate;
+  const N = mesiMedia(), o = new Date(), da = chiave(new Date(o.getFullYear(), o.getMonth() - N, 1)), a = chiave(new Date(o.getFullYear(), o.getMonth(), 0));
+  let media = entrate(da, a) / N;
+  if (!(media > 0) && dati.budgetDinamico && (dati.budgetDinamico.mesi || 3) === N) media = dati.budgetDinamico.mediaEntrate;
   const rp = par('Risparmio programmato (%)');
   let r = rispOverride != null ? rispOverride : rp === '' || rp == null ? null : n(rp);
   if (r != null && r > 0 && r < 1) r *= 100;
+  const mano = budgetAMano();
+  if (mano) return { media: media > 0 ? media : 0, mesi: N, risparmio: r == null ? 10 : r, totale: mano, aMano: true };
   if (!(media > 0) || r == null) return null;
-  return { media, risparmio: r, totale: Math.round(media * (1 - r / 100) / 10) * 10 };
+  return { media, mesi: N, risparmio: r, totale: Math.round(media * (1 - r / 100) / 10) * 10, aMano: false };
+}
+
+/** v23.1: salva uno o più parametri del budget (subito nel dispositivo, poi nel foglio). */
+function salvaParBudget(valori, msg) {
+  dati.parametri = Object.assign({}, dati.parametri, valori);
+  LS.set('dati', dati);
+  api('parametri', { valori }).then(() => toast(msg)).catch(e => toast('Non salvato (serve la rete): ' + (e.message || e)));
 }
 
 function vistaBudget(main) {
   const cats = catBudget();
-  const din = budgetDin() || budgetDin(10) || { media: 0, risparmio: 10, totale: 0 };
+  const din = budgetDin() || budgetDin(10) || { media: 0, mesi: mesiMedia(), risparmio: 10, totale: 0, aMano: false };
+  const N = din.mesi;
   const bloccate = LS.get('budgetBloccate', {});
   const modo = LS.get('budgetModo', 'euro');
   const attuali = {};
@@ -1143,23 +1161,33 @@ function vistaBudget(main) {
       <div class="budget-testa"><span>${esc(c.nome)} <button type="button" class="lucchetto ${bloccate[c.nome] ? 'chiuso' : ''}" data-blocca="${esc(c.nome)}"
         aria-label="Blocca ${esc(c.nome)}">${bloccate[c.nome] ? '🔒' : '🔓'}</button></span><strong class="num" data-val></strong></div>
       <input type="range" min="0" max="${din.totale}" step="10" value="${budget[c.nome] || 0}" data-budget="${esc(c.nome)}" aria-label="Budget ${esc(c.nome)}">
-      <div class="piccolo">ultimi 3 mesi ${euro0.format(s3[c.nome] / 3)}/mese</div></div>`;
+      <div class="piccolo">ultimi ${N === 1 ? 'mese' : N + ' mesi'} ${euro0.format(s3[c.nome] / N)}/mese</div></div>`;
 
   main.innerHTML = `
     <div class="testata"><h1>Budget</h1><span class="piccolo">${nomeMese(chiave(new Date()).slice(0, 7))} · si salva da solo</span></div>
     ${schedeFinanze('budget')}
     <div class="carta">
       <div class="etichetta">Budget totale</div>
-      <div class="budget-testa"><span>media entrate 3 mesi</span><strong class="num">${euro0.format(din.media)}</strong></div>
+      <div class="budget-testa" style="align-items:center"><span>calcolato da</span>
+        <span class="chips" style="margin:0"><button type="button" class="chip ${din.aMano ? '' : 'attivo'}" data-base="media">media entrate</button><button type="button" class="chip ${din.aMano ? 'attivo' : ''}" data-base="mano">a mano</button></span></div>
+      <div class="budget-testa" style="align-items:center;margin-top:8px"><span>media entrate ultimi
+        <select id="bud-mesi" aria-label="Mesi della media">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${i + 1 === N ? 'selected' : ''}>${i + 1}</option>`).join('')}</select>
+        ${N === 1 ? 'mese' : 'mesi'}</span><strong class="num">${euro0.format(din.media)}</strong></div>
+      ${din.aMano ? `
+      <div class="budget-testa totale" style="align-items:center"><span>da spendere (a mano)</span>
+        <span><input type="number" id="bud-mano" min="0" step="10" inputmode="numeric" value="${din.totale}" aria-label="Budget a mano in euro"> €</span></div>
+      <div class="${din.media >= din.totale ? 'testo-verde' : 'testo-giallo'}">${din.media > 0 ? (din.media >= din.totale
+        ? `risparmio previsto ${euro0.format(din.media - din.totale)}/mese rispetto alla media · ${euro0.format((din.media - din.totale) * 12)} in 12 mesi`
+        : `${euro0.format(din.totale - din.media)}/mese sopra la media delle entrate`) : 'nessuna entrata nei mesi scelti'}</div>` : `
       <div class="budget-testa" style="align-items:center;margin-top:8px"><span>risparmio programmato</span>
         <span class="chips" style="margin:0">${RISPARMI.map(r => `<button type="button" class="chip ${r === din.risparmio ? 'attivo' : ''}" data-risparmio="${r}">−${r}%</button>`).join('')}</span></div>
       <div class="budget-testa totale"><span>da spendere</span><strong class="num grande">${euro0.format(din.totale)}</strong></div>
-      <div class="testo-verde">risparmio previsto ${euro0.format(din.media - din.totale)}/mese · ${euro0.format((din.media - din.totale) * 12)} in 12 mesi</div>
+      <div class="testo-verde">risparmio previsto ${euro0.format(din.media - din.totale)}/mese · ${euro0.format((din.media - din.totale) * 12)} in 12 mesi</div>`}
     </div>
     <div class="carta budget" style="margin-top:12px">
       <div class="budget-testa"><span class="etichetta" style="margin:0">Per categoria</span>
         <span class="chips" style="margin:0"><button type="button" class="chip ${modo === 'euro' ? 'attivo' : ''}" data-modo="euro">€</button><button type="button" class="chip ${modo === 'pct' ? 'attivo' : ''}" data-modo="pct">%</button></span></div>
-      <p class="piccolo">Proporzionale alla spesa degli ultimi 3 mesi. Se ne alzi una, le altre scendono; 🔒 = bloccata.</p>
+      <p class="piccolo">Proporzionale alla spesa ${N === 1 ? "dell'ultimo mese" : 'degli ultimi ' + N + ' mesi'}. Se ne alzi una, le altre scendono; 🔒 = bloccata.</p>
       ${cats.map(riga).join('')}
       <div class="budget-testa totale"><button type="button" class="piccolo-b" id="bud-ripristina">↺ ripristina proporzioni</button><strong class="num" id="bud-tot"></strong></div>
     </div>`;
@@ -1218,6 +1246,28 @@ function vistaBudget(main) {
       vistaBudget(main);
     };
   });
+  // v23.1: mesi della media, media ⇄ a mano, cifra a mano. Il totale cambia e le categorie si ridistribuiscono.
+  const ridistribuisci = () => { const nuovo = budgetDin() || budgetDin(10); if (nuovo) applica(proporzioni(nuovo.totale, bloccate, budget)); vistaBudget(main); };
+  $('#bud-mesi', main).onchange = e => {
+    const m = Number(e.target.value);
+    salvaParBudget({ 'Budget: mesi della media': m }, 'Media su ' + (m === 1 ? '1 mese' : m + ' mesi') + ' salvata');
+    ridistribuisci();
+  };
+  $$('[data-base]', main).forEach(b => {
+    b.onclick = () => {
+      if ((b.dataset.base === 'mano') === din.aMano) return;
+      if (b.dataset.base === 'mano') salvaParBudget({ 'Budget a mano (€)': Math.max(10, din.totale) }, 'Budget a mano');
+      else salvaParBudget({ 'Budget a mano (€)': '' }, 'Budget dalla media delle entrate');
+      ridistribuisci();
+    };
+  });
+  const mano = $('#bud-mano', main);
+  if (mano) mano.onchange = () => {
+    const v = Math.round(Number(String(mano.value).replace(',', '.')));
+    if (!(v > 0)) { mano.value = din.totale; toast('Scrivi una cifra sopra zero'); return; }
+    salvaParBudget({ 'Budget a mano (€)': v }, 'Budget a mano ' + euro0.format(v) + ' salvato');
+    ridistribuisci();
+  };
   mostra();
   if (daSalvare) applica(budget);
 }
