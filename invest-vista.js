@@ -6,7 +6,7 @@
 var SCHEDE_INVEST = [['investimenti', 'Mercato'], ['inv-settori', 'Settori e temi'], ['inv-ricerca', 'Ricerca'], ['inv-titolo', 'Scheda titolo'], ['inv-tesi', 'Tesi e diario'],
   ['inv-portafoglio', 'Portafoglio e rischio'], ['inv-simulatore', 'Simulatore'], ['inv-contesto', 'Contesto']];
 var INV_DEFAULT = {
-  indici: 'S&P 500|INDEXSP:.INX|indice;MSCI World (ETF)|LON:SWDA|indice;FTSE MIB|INDEXFTSE:FTSEMIB|indice;Stoxx 600|INDEXSTOXX:SXXP|indice;Oro (ETF GLD)|NYSEARCA:GLD|materia',
+  indici: 'S&P 500|INDEXSP:.INX|indice;MSCI World (ETF)|LON:SWDA|indice;FTSE MIB|INDEXBIT:FTSEMIB|indice;Stoxx 600|INDEXSTOXX:SXXP|indice;Oro (ETF GLD)|NYSEARCA:GLD|materia',
   settori: '', rendimenti: '3; 6; 8' };
 var invStatoVista = { titolo: '', arco: 3, ord: 'ticker', desc: false, filtri: { crescita: '', pe: '', debito: '', andamento: '', settore: '', paese: '' }, tema: '' };
 
