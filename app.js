@@ -27,13 +27,16 @@ let statoSync = { stato: 'idle', ultimo: LS.get('ultimoSync', null), errore: '' 
 
 const SCHEDE = ['Movimenti', 'Scheda', 'Log', 'Scadenze', 'Spesa', 'Pasti', 'Peso', 'Quaderno', 'Bollette', 'Alimenti', 'Salute', 'Attività', 'Uscite', 'Appunti', 'Sezioni appunti', 'Mobilità', 'Diario mobilità', 'Giorni',
   'Piatti', 'Piani', 'Calendario piani', 'Cibo giorni', 'Storico cibo',   // v20
-  'Mangiato'];   // v21
+  'Mangiato',   // v21
+  'Posizioni', 'Osservati', 'Universo', 'Prezzi', 'Bilanci', 'Tesi', 'Diario investimenti', 'Macro', 'Eventi', 'Notizie'];   // v24: investimenti
 // v11: le righe degli Appunti si inviano solo allo script v11 (quello vecchio le scarterebbe): fino ad allora restano in coda.
 const SCHEDE_V11 = ['Appunti', 'Sezioni appunti'];
 // v20: idem per le schede del cibo
 const SCHEDE_V20 = ['Piatti', 'Piani', 'Calendario piani', 'Cibo giorni'];
 // v21: il diario e "Fissa" delle categorie aspettano lo script 21
 const SCHEDE_V21 = ['Mangiato', 'Categorie'];
+// v24: le schede degli investimenti aspettano lo script 24
+const SCHEDE_V24 = ['Posizioni', 'Osservati', 'Tesi', 'Diario investimenti', 'Eventi', 'Prezzi'];
 function script11() { return Number((dati && dati.versione) || 0) >= 11; }
 
 function datiVuoti() {
@@ -161,7 +164,7 @@ async function sincronizza() {
       coda = coda.filter(o => o !== op);
       LS.set('coda', coda);
     }
-    const inviate = coda.filter(o => o.tipo !== 'quaderno' && (SCHEDE_V11.indexOf(o.scheda) < 0 || script11()) && (SCHEDE_V20.indexOf(o.scheda) < 0 || script20()) && (SCHEDE_V21.indexOf(o.scheda) < 0 || script21()));
+    const inviate = coda.filter(o => o.tipo !== 'quaderno' && (SCHEDE_V11.indexOf(o.scheda) < 0 || script11()) && (SCHEDE_V20.indexOf(o.scheda) < 0 || script20()) && (SCHEDE_V21.indexOf(o.scheda) < 0 || script21()) && (SCHEDE_V24.indexOf(o.scheda) < 0 || script24()));
     if (inviate.length) {
       inviate.forEach(o => { o._inviata = true; });   // v11: da qui non si uniscono più modifiche a queste operazioni
       await api('sync', { operazioni: inviate });
@@ -175,6 +178,7 @@ async function sincronizza() {
       piuRichiesti: fresco.piuRichiesti || [],   // v15.2: "Più richiesti" della Spesa (script 13)
       postaNuove: fresco.postaNuove == null ? null : fresco.postaNuove,   // v19: Home
       cibo: fresco.cibo || null,   // v20: spesa di domani e verdetto
+      invStato: fresco.invStato || (dati && dati.invStato) || null,   // v24: ultimo aggiornamento degli investimenti
       importMovimenti: fresco.importMovimenti || null };   // v18 (W4): ultimo import per Finanze › Dati
     giorniCambiati();
     coda.forEach(applicaLocale); // modifiche fatte durante l'invio
@@ -364,6 +368,8 @@ const VISTE = {
   fuori: vistaFuori, uscita: vistaUscita, anno: vistaAnnoFuori, vola: vistaSiVola, // v8
   tranquillita: vistaTranquillita, // v10
   regole: vistaRegole, appunti: vistaAppunti, // v11
+  investimenti: vistaInvestimenti, 'inv-settori': vistaInvSettori, 'inv-ricerca': vistaInvRicerca, 'inv-titolo': vistaInvTitolo, 'inv-tesi': vistaInvTesi, // v24
+  'inv-portafoglio': vistaInvPortafoglio, 'inv-simulatore': vistaInvSimulatore, 'inv-contesto': vistaInvContesto,
 };
 
 function percorso() {
@@ -4028,5 +4034,6 @@ function gruppoNav(nome) {
   if (SCHEDE_ALL.some(s => s[0] === nome)) return 'allenamento';
   if (SCHEDE_FUORI.some(s => s[0] === nome) || nome === 'tranquillita') return 'fuori';
   if (nome === 'quaderno') return 'appunti';
+  if (SCHEDE_INVEST.some(s => s[0] === nome)) return 'investimenti';   // v24
   return nome;
 }

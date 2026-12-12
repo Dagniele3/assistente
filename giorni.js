@@ -201,6 +201,7 @@ function vistaHome(main) {
       ${guarda('https://mail.google.com/mail/', 'Posta', '', dati.postaNuove == null ? '—' : dati.postaNuove + (dati.postaNuove === 1 ? ' nuova' : ' nuove'))}
       ${guarda('#/spesa', esc(nomeLista), 'lista attiva', voci + (voci === 1 ? ' voce' : ' voci'))}
       ${guarda('#/scadenze', sc.prossima ? esc(sc.prossima.Titolo) : 'Nessuna scadenza', 'prossima scadenza', sc.prossima ? testoGiorni(sc.prossima.giorni) : '—')}
+      ${invDaGuardare().map(x => guarda(x.href, esc(x.t), esc(x.sotto), x.v, 'testo-giallo')).join('')}
       ${guarda('#/finanze', euro0.format(fin.speso) + (fin.budget ? ' su ' + euro0.format(fin.budget) : ''), 'budget del mese', fin.avviso ? 'occhio' : 'ok', fin.avviso ? 'testo-giallo' : 'testo-verde')}</div>
     <p class="piccolo" style="margin-top:20px"><a href="#/impostazioni">Impostazioni</a></p>`;
   const ora = () => { const e = $('#home-ora'); if (!e) return false; const d = new Date(); e.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()); return true; };
