@@ -26,9 +26,7 @@ function invSem(l) { return (l || []).map(c => `<span class="inv-sem ${c}" title
 function invData(k) { return k ? String(k).slice(8, 10) + '/' + String(k).slice(5, 7) : ''; }
 function invManuale(r) { return r && String(r.Fonte || '').toLowerCase() === 'manuale' ? ` <span class="inv-badge">manuale ${invData(String(r.Data || '').slice(0, 10))}</span>` : ''; }
 
-function invNav(att) {
-  return `<nav class="schede-fin inv-nav"><span class="gr">${SCHEDE_INVEST.map(s => `<a href="#/${s[0]}" class="${s[0] === att ? 'attiva' : ''}">${s[1]}</a>`).join('')}</span></nav>`;
-}
+function invNav() { return ''; }   // v25: le pillole stanno nella testata
 function invTesta(titolo, att) {
   const st = dati.invStato, quando = st && st.quando ? (typeof dataOraBreve === 'function' ? dataOraBreve(st.quando) : st.quando) : '';
   return `<div class="testata"><h1>Investimenti</h1><div class="inv-agg"><span class="piccolo">${quando ? 'Aggiornato ' + esc(quando) : 'Dati dal foglio'}</span>
@@ -127,7 +125,7 @@ function vistaInvestimenti(main) {
       ${riga('VIX', vix ? invF(vix.valore, 1) : '—', vix ? dm(vix) : '')}
       ${mat.map(m => riga(esc(m.nome), m.r ? invGrande(n(m.r.Prezzo)) + ' <span class="piccolo ' + invC(n(m.r['Var %'])) + '">' + invP(n(m.r['Var %'])) + '</span>' : '—')).join('')}
       ${riga('Petrolio Brent (USD)', pet ? invF(pet.valore, 1) : '—', pet ? dm(pet) : '')}
-      ${vixSerie.length > 3 ? invLinee([{ dati: vixSerie, col: '#fdd663', nome: 'VIX' }], 340, 90) : ''}</div>
+      ${vixSerie.length > 3 ? invLinee([{ dati: vixSerie, col: 'var(--giallo)', nome: 'VIX' }], 340, 90) : ''}</div>
     <div class="carta"><h3>% di indici sopra la media a 200 giorni</h3><div class="inv-grande num">${cl.perc == null ? '—' : cl.perc + ' %'}</div>
       <div class="inv-barra"><i style="width:${cl.perc || 0}%;background:var(--verde)"></i></div>
       <div class="piccolo">${cl.sopra} su ${cl.indici} indici seguiti</div></div></div>`;
@@ -231,13 +229,13 @@ function vistaInvTitolo(main, query) {
       <div class="inv-az"><button type="button" class="inv-btn" id="inv-prezzo">${r && r.Fonte === 'manuale' ? 'Cambia' : 'Inserisci'} il prezzo a mano</button>
       ${o ? '' : `<button type="button" class="inv-btn" id="inv-osserva">+ Osservati</button>`}</div></div>
     <div class="carta"><h3>5 semafori <span class="piccolo">(regole fisse, soglie in Parametri)</span></h3><table class="inv-tab inv-sem-tab">${nomiSem.map(x => `<tr><td><b>${x[0]}</b></td><td>${invSem([x[1].c])}</td><td class="sx">${esc(x[1].t)}</td></tr>`).join('')}</table></div>
-    <div class="carta"><h3>Prezzo e rischio</h3>${sr.length > 5 ? invLinee([{ dati: sr, col: '#e8eaed', nome: 'Prezzo' }, { dati: m50, col: '#8ab4f8', nome: 'Media 50 gg', tratt: 1, sp: 1.5 }, { dati: m200, col: '#fdd663', nome: 'Media 200 gg', tratt: 1, sp: 1.5 }], 640, 190, { leg: 1, date: 1 }) : '<div class="piccolo">Storico non disponibile: lo scarica l\'aggiornamento (solo per i titoli seguiti).</div>'}
+    <div class="carta"><h3>Prezzo e rischio</h3>${sr.length > 5 ? invLinee([{ dati: sr, col: 'var(--testo)', nome: 'Prezzo' }, { dati: m50, col: 'var(--blu)', nome: 'Media 50 gg', tratt: 1, sp: 1.5 }, { dati: m200, col: 'var(--giallo)', nome: 'Media 200 gg', tratt: 1, sp: 1.5 }], 640, 190, { leg: 1, date: 1 }) : '<div class="piccolo">Storico non disponibile: lo scarica l\'aggiornamento (solo per i titoli seguiti).</div>'}
       <div class="inv-chips">${['1 a', '3 a', '5 a'].map((t, i) => `<button type="button" class="inv-chip ${invStatoVista.arco === i + 1 ? 'on' : ''}" data-arco="${i + 1}">${t}</button>`).join('')}</div>
       <div class="inv-griglia" style="margin-top:8px"><div>${kv('Calo massimo (5 a)', cs.calo != null ? invP(cs.calo, 0) : '—')}${kv('Volatilità annua', cs.vol != null ? invF(cs.vol, 0) + ' %' : '—')}</div>
       <div>${kv('Volatilità dell\'indice', volIdx != null ? invF(volIdx, 0) + ' %' : '—')}${kv('Max · min 52 settimane', r && r['Max 52s'] !== '' ? invGrande(n(r['Max 52s'])) + ' · ' + invGrande(n(r['Min 52s'])) : '—')}</div></div>
       <p class="piccolo">Calcolati sui prezzi settimanali degli ultimi 5 anni.</p></div>
     <div class="inv-griglia">
-      <div class="carta"><h3>Crescita ricavi e utili</h3>${an.length >= 2 ? invLinee([{ dati: an.map(a => [a.anno, a.ricavi]), col: '#8ab4f8', nome: 'Ricavi' }, { dati: an.map(a => [a.anno, a.utile]), col: '#81c995', nome: 'Utile' }], 320, 140, { leg: 1 }) : '<div class="piccolo">Bilanci mancanti.</div>'}
+      <div class="carta"><h3>Crescita ricavi e utili</h3>${an.length >= 2 ? invLinee([{ dati: an.map(a => [a.anno, a.ricavi]), col: 'var(--blu)', nome: 'Ricavi' }, { dati: an.map(a => [a.anno, a.utile]), col: 'var(--verde)', nome: 'Utile' }], 320, 140, { leg: 1 }) : '<div class="piccolo">Bilanci mancanti.</div>'}
         ${kv('Ricavi, media annua', crR == null ? '—' : invP(crR), k + ' anni')}${kv('Utile netto, media annua', crU == null ? '—' : invP(crU), k + ' anni')}
         <div class="piccolo">${an.length ? 'Bilanci: ' + esc(INVEST.fonteBilanci(D, tk) || '—') + ' · in milioni di ' + esc(valuta || 'valuta del titolo') : ''}</div></div>
       <div class="carta"><h3>Qualità e solidità</h3>${ultimo ? kv('Margine netto', ultimo.ricavi ? invF(ultimo.utile / ultimo.ricavi * 100, 0) + ' %' : '—') + kv('ROE', ultimo.patrimonio ? invF(ultimo.utile / ultimo.patrimonio * 100, 0) + ' %' : '—')
@@ -320,7 +318,7 @@ function vistaInvPortafoglio(main) {
         ['Stessi versamenti nell\'ETF di riferimento', risp ? invP(risp.perc) : '—', risp && risp.perc], ['Differenza', risp && risp.diff != null ? (risp.diff >= 0 ? '+' : '') + invF(risp.diff, 1) + ' punti' : '—', risp && risp.diff], ['Calo massimo dal picco', P.calo != null ? invP(P.calo, 0) : '—', P.calo]]
         .map(x => `<div class="inv-kv"><span>${x[0]}</span><b class="num ${x[2] != null ? invC(x[2]) : ''}">${x[1]}</b></div>`).join('')}
       <p class="piccolo">Titoli in altra valuta convertiti in € col cambio di oggi (anche per il versato: è una stima).${P.mancanti.length ? ' <span class="testo-giallo">Prezzo mancante: ' + esc(P.mancanti.join(', ')) + '</span>' : ''}</p></div>
-      <div class="carta"><h3>Ultimo anno</h3>${P.serie.length > 4 ? invLinee([{ dati: P.serie, col: '#8ab4f8', nome: 'Portafoglio' }], 340, 150, { date: 1 }) : '<div class="piccolo">Servono lo storico dei prezzi e almeno qualche settimana.</div>'}</div></div>
+      <div class="carta"><h3>Ultimo anno</h3>${P.serie.length > 4 ? invLinee([{ dati: P.serie, col: 'var(--blu)', nome: 'Portafoglio' }], 340, 150, { date: 1 }) : '<div class="piccolo">Servono lo storico dei prezzi e almeno qualche settimana.</div>'}</div></div>
     <div class="carta"><h3>Posizioni e peso <button type="button" class="inv-btn" id="inv-np" style="float:right">+ Aggiungi posizione</button></h3><div class="inv-scroll"><table class="inv-tab"><tr><th>Titolo</th><th>Quote</th><th>Valore</th><th>Peso</th><th>Guadagno</th><th>Tesi</th><th></th></tr>
       ${P.righe.map(r => `<tr><td><a href="#/inv-titolo?t=${encodeURIComponent(r.ticker)}"><b>${esc(r.ticker)}</b></a><div class="piccolo">${esc(r.nome)}${r.manuale ? ' · prezzo manuale' : ''}</div></td><td class="num">${invF(r.quote, 2)}</td><td class="num">${r.valore == null ? '—' : euro0.format(r.valore)}</td>
         <td><div class="inv-bar-h"><i style="width:${Math.min(100, r.peso || 0)}%"></i></div><span class="num ${r.troppo ? 'testo-giallo' : ''}">${r.peso == null ? '—' : invF(r.peso, 1) + ' %'}</span></td>
@@ -341,11 +339,11 @@ function vistaInvSimulatore(main) {
     <div class="piccolo">Rendimenti annui (Parametri): ${rend.map(r => invF(r, 0) + ' %').join(' · ')}</div></div><div id="s-g"></div><div id="s-t" class="inv-scroll"></div>
     <p class="piccolo">Rendimenti nominali annui, capitalizzazione mensile, senza tasse né inflazione. Non è una previsione.</p></div>`;
   invCollega(main);
-  const cols = ['#9aa0a6', '#8ab4f8', '#81c995'];
+  const cols = ['var(--testo-2)', 'var(--blu)', 'var(--verde)'];
   const calcola = () => {
     const a = n($('#s-a').value), m = n($('#s-m').value), y = Math.max(1, Math.min(60, Math.round(n($('#s-y').value) || 1)));
     LS.set('invSim', { a, m, y });
-    const S = INVEST.simula(a, m, y, rend), lin = S.linee.map((l, i) => ({ dati: l.valori.map((v, j) => [j, v]), col: cols[i], nome: invF(l.rendimento, 0) + ' %' })).concat([{ dati: S.versato.map((v, j) => [j, v]), col: '#5f6368', nome: 'Versato', tratt: 1, sp: 1.3 }]);
+    const S = INVEST.simula(a, m, y, rend), lin = S.linee.map((l, i) => ({ dati: l.valori.map((v, j) => [j, v]), col: cols[i], nome: invF(l.rendimento, 0) + ' %' })).concat([{ dati: S.versato.map((v, j) => [j, v]), col: 'var(--spento)', nome: 'Versato', tratt: 1, sp: 1.3 }]);
     $('#s-g').innerHTML = invLinee(lin, 640, 200, { leg: 1 });
     const anni = [5, 10, 15, 20, 30, 40].filter(x => x < y).concat([y]);
     $('#s-t').innerHTML = `<table class="inv-tab"><tr><th>Anno</th><th>Versato</th>${S.linee.map(l => `<th>${invF(l.rendimento, 0)} %</th>`).join('')}</tr>${anni.map(x => `<tr><td>${x}</td><td class="num">${euro0.format(S.versato[x])}</td>${S.linee.map(l => `<td class="num">${euro0.format(l.valori[x])}</td>`).join('')}</tr>`).join('')}</table>`;

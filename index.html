@@ -5,26 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Assistente</title>
 <meta name="description" content="Finanze, scadenze, spesa, allenamento, dieta, peso e appunti in un'unica app che funziona anche offline.">
-<meta name="theme-color" content="#111418">
+<meta name="theme-color" content="#f4f5f7">
+<script>try { document.documentElement.dataset.tema = JSON.parse(localStorage.getItem('tema')) === 'scuro' ? 'scuro' : 'chiaro'; } catch (e) { document.documentElement.dataset.tema = 'chiaro'; }</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="aspetto.css">
 </head>
 <body>
-<header class="barra">
-  <a class="titolo" href="#/">Assistente</a>
-  <nav class="sezioni" id="nav">
-    <a href="#/finanze">Finanze</a>
-    <a href="#/investimenti">Invest.</a>
-    <a href="#/cibo">Cibo</a>
-    <a href="#/allenamento">Allen.</a>
-    <a href="#/fuori">Fuori</a>
-    <a href="#/scadenze">Scad.</a>
-    <a href="#/spesa">Liste</a>
-    <a href="#/appunti">Appunti</a>
-    <a href="#/impostazioni" aria-label="Impostazioni">⚙</a>
-  </nav>
-  <button class="stato-sync" id="stato" type="button" title="Sincronizza ora">…</button>
+<nav class="rail" id="nav" aria-label="Aree"></nav>
+<header class="barra" id="testa">
+  <div class="testa-1"><span class="area-t" id="area-t"></span><nav class="seg" id="voci" aria-label="Voci"></nav><nav class="pill" id="pillole" aria-label="Pagine"></nav>
+    <button class="stato-sync" id="stato" type="button" title="Sincronizza ora"><i></i><span>…</span></button>
+    <button class="testa-nota" id="testa-nota" type="button" title="Nota" aria-label="Nota">✎</button></div>
 </header>
 <main id="vista"></main>
 <div class="avviso-toast" id="toast" role="status" aria-live="polite"></div>
@@ -35,6 +28,10 @@
 <script src="cibo-vista.js"></script>
 <script src="invest.js"></script>
 <script src="invest-vista.js"></script>
+<script src="aspetto.js"></script>
+<script src="nota.js"></script>
+<script src="meteo.js"></script>
+<script src="salute.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

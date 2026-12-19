@@ -177,11 +177,10 @@ function vistaHome(main) {
   const vuoto = '<span class="piccolo">' + esc(p.motivo || f.motivo || 'nessun dato') + '</span>';
   const guarda = (href, t, sotto, v, cls) => `<a class="home-voce" href="${href}"><span><strong>${t}</strong>${sotto ? `<span class="piccolo">${sotto}</span>` : ''}</span><span class="${cls || ''}">${v} ›</span></a>`;
   main.innerHTML = `
-    <div class="home-testa"><div><h1>Home</h1><div class="piccolo">${esc(new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }))} · <span id="home-ora"></span></div></div>
-      <div id="home-meteo"></div></div>
-    <h2>Come sto oggi</h2>
-    <div class="home-kpi">
-      <a class="carta" href="#/allenamento"><div class="piccolo">Sonno</div><div class="grande num">${p.ok && p.sonno ? oreMinuti(p.sonno) : '—'}</div>
+    <div class="home-testa"><div><div class="home-data">${esc(new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }))}</div><div class="piccolo"><span id="home-ora"></span></div></div>
+      <a id="home-meteo" href="#/meteo" class="a-strum"></a></div>
+    <div class="home-kpi a-corpo">
+      <a class="carta" href="#/sonno"><div class="piccolo">Sonno</div><div class="grande num">${p.ok && p.sonno ? oreMinuti(p.sonno) : '—'}</div>
         <div class="piccolo">${diff == null ? vuoto : `<span class="${diff < 0 ? 'testo-giallo' : 'testo-verde'}">${diff < 0 ? '▼' : '▲'} ${Math.abs(diff)}′</span> sulla media`}</div></a>
       <a class="carta" href="#/allenamento"><div class="piccolo">Prontezza</div><div class="grande num ${p.ok ? 'testo-' + esc(p.colore) : ''}">${p.ok ? p.punteggio : '—'}</div>
         <div class="piccolo">${p.ok ? esc(p.consiglio) : vuoto}</div></a>
@@ -189,21 +188,21 @@ function vistaHome(main) {
         <div class="piccolo">${prima7 ? (peso.ultimo.kg - prima7.kg <= 0 ? '−' : '+') + num1.format(Math.abs(peso.ultimo.kg - prima7.kg)) + ' kg in 7 giorni' : '—'}</div></a>
       <a class="carta" href="#/allenamento"><div class="piccolo">Allenamento</div><div class="grande">${es.length ? esc(es[0].Allenamento || 'Allenamento') : 'Riposo'}</div>
         <div class="piccolo">${st.fatto ? '<span class="testo-verde">✓ fatto</span>' : es.length ? '<span class="testo-giallo">○ da fare</span>' : 'riposo'} · mobilità ${mobFatta(k) ? '<span class="testo-verde">✓</span>' : '–'}</div></a></div>
-    <h2>Forma fisica · ultimi 7 giorni</h2>
+    <div class="home-due"><div><h2>Forma fisica · ultimi 7 giorni</h2>
     <div class="carta">
-      ${riga('Sonno', lineaSette(val('sonno'), '#b39ddb'), p.ok && p.sonno ? oreMinuti(p.sonno) : '—')}
-      ${riga('Prontezza', lineaSette(val('prontezza'), '#81c995'), p.ok ? p.punteggio : '—')}
-      ${riga('Peso', lineaSette(giorni.map(g => pesoDi[g] || null), '#8ab4f8'), peso.ultimo ? num1.format(peso.ultimo.kg) : '—')}
+      ${riga('Sonno', lineaSette(val('sonno'), 'var(--viola)'), p.ok && p.sonno ? oreMinuti(p.sonno) : '—')}
+      ${riga('Prontezza', lineaSette(val('prontezza'), 'var(--verde)'), p.ok ? p.punteggio : '—')}
+      ${riga('Peso', lineaSette(giorni.map(g => pesoDi[g] || null), 'var(--accento)'), peso.ultimo ? num1.format(peso.ultimo.kg) : '—')}
       ${riga('Allenam.', '<span class="home-q">' + giorni.map(g => `<span><i class="${statoGiorno(g).fatto ? 'fatto' : ''} ${g === k ? 'oggi' : ''}">${statoGiorno(g).fatto ? '✓' : ''}</i>${'DLMMGVS'[daChiave(g).getDay()]}</span>`).join('') + '</span>', fatti + ' di ' + prev.length)}
-      <div class="home-frase">${esc(sette.frase || 'La frase arriva con lo script del foglio versione 19.')}</div></div>
+      <div class="home-frase">${esc(sette.frase || 'La frase arriva con lo script del foglio versione 19.')}</div></div></div><div>
     <h2>Da guardare</h2>
     <div class="carta home-guarda">
       ${guarda('https://mail.google.com/mail/', 'Posta', '', dati.postaNuove == null ? '—' : dati.postaNuove + (dati.postaNuove === 1 ? ' nuova' : ' nuove'))}
       ${guarda('#/spesa', esc(nomeLista), 'lista attiva', voci + (voci === 1 ? ' voce' : ' voci'))}
       ${guarda('#/scadenze', sc.prossima ? esc(sc.prossima.Titolo) : 'Nessuna scadenza', 'prossima scadenza', sc.prossima ? testoGiorni(sc.prossima.giorni) : '—')}
       ${invDaGuardare().map(x => guarda(x.href, esc(x.t), esc(x.sotto), x.v, 'testo-giallo')).join('')}
-      ${guarda('#/finanze', euro0.format(fin.speso) + (fin.budget ? ' su ' + euro0.format(fin.budget) : ''), 'budget del mese', fin.avviso ? 'occhio' : 'ok', fin.avviso ? 'testo-giallo' : 'testo-verde')}</div>
-    <p class="piccolo" style="margin-top:20px"><a href="#/impostazioni">Impostazioni</a></p>`;
+      ${guarda('#/finanze', euro0.format(fin.speso) + (fin.budget ? ' su ' + euro0.format(fin.budget) : ''), 'budget del mese', fin.avviso ? 'occhio' : 'ok', fin.avviso ? 'testo-giallo' : 'testo-verde')}</div></div></div>
+    <div id="home-vola"></div>`;
   const ora = () => { const e = $('#home-ora'); if (!e) return false; const d = new Date(); e.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()); return true; };
   ora();
   clearInterval(vistaHome._t);
@@ -211,4 +210,5 @@ function vistaHome(main) {
   const scrivi = m => { const e = $('#home-meteo'); if (e && m) e.innerHTML = `<strong>${TEMPO_METEO(m.codice)} ${m.temp}°</strong><div class="piccolo">${m.max}° / ${m.min}° · pioggia ${m.pioggia == null ? '—' : m.pioggia + '%'}</div>`; };
   scrivi(LS.get('meteoHome', null));
   meteoHome().then(scrivi);
+  homeVola($('#home-vola', main));   // v25
 }

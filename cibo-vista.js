@@ -7,8 +7,8 @@ const stCibo = { sel: null, modo: 'sostituisci', scelta: '', grammi: '', tolta: 
 let ciboIndice = null;
 function script21() { return Number((dati && dati.versione) || 0) >= 21; }
 function script20() { return Number((dati && dati.versione) || 0) >= 20; }
-function schedeCibo(attiva) {
-  return `<nav class="schede-fin">${SCHEDE_CIBO.filter(s => s[1]).map(s => `<a href="#/${s[0]}" class="${s[0] === attiva || (s[0] === 'settimana' && attiva === 'controlli') ? 'attiva' : ''}">${s[0] === 'obiettivi' ? '⚙<span class="solo-largo"> Obiettivi</span>' : s[1]}</a>`).join('')}</nav>`;
+function schedeCibo(attiva) {   // v25: le pillole stanno nella testata (Settimana | Mese restano nella pagina)
+  return '';
 }
 /** Dati per il motore (rifatti solo quando cambia qualcosa). */
 function datiCibo() {
@@ -46,7 +46,7 @@ function barraD(nome, v, rif, colore) {
   return `<div class="macro-riga"><div class="budget-testa"><span>${nome} <small class="piccolo cb-manca">${mancano(v, rif, '')}</small></span><span class="num"><strong>${it0(v)}</strong>/${it0(rif)} g</span></div>
     <div class="barra-mutuo sottile"><span style="width:${Math.min(100, rif ? v / rif * 100 : 0)}%;background:${colore}"></span></div></div>`;
 }
-const barreD = (t, o) => barraD('Prot', t.p, o.p, '#5fd3b0') + barraD('Carb', t.c, o.c, '#6ea8ff') + barraD('Grassi', t.g, o.g, '#ffcf5a');
+const barreD = (t, o) => barraD('Prot', t.p, o.p, 'var(--acqua)') + barraD('Carb', t.c, o.c, 'var(--accento)') + barraD('Grassi', t.g, o.g, 'var(--giallo)');
 
 function vistaCibo(main, query) {
   const oggi = oggiK(), D = datiCibo(), k = (query && CIBO.data(query.get('giorno'))) || oggi;
@@ -177,7 +177,7 @@ function collegaDiario(main, D, d, tg, Q) {
 }
 function anelloCibo(v, ob, conMancano) {
   const r = 42, c = 2 * Math.PI * r, f = ob > 0 ? Math.min(1, v / ob) : 0, d = Math.round(ob) - Math.round(v), y = conMancano ? 46 : 52;
-  return `<svg class="anello" viewBox="0 0 100 100" role="img" aria-label="${it0(v)} di ${it0(ob)} kcal"><circle cx="50" cy="50" r="${r}" fill="none" stroke="rgba(90,200,255,.15)" stroke-width="9"/>
+  return `<svg class="anello" viewBox="0 0 100 100" role="img" aria-label="${it0(v)} di ${it0(ob)} kcal"><circle cx="50" cy="50" r="${r}" fill="none" stroke="color-mix(in srgb, var(--accento) 15%, transparent)" stroke-width="9"/>
     <circle cx="50" cy="50" r="${r}" fill="none" stroke="var(--accento)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${c * f} ${c}" transform="rotate(-90 50 50)"/>
     <text x="50" y="${y}" text-anchor="middle" font-size="18" font-weight="700" fill="var(--testo)">${it0(v)}</text><text x="50" y="${y + 13}" text-anchor="middle" font-size="8.5" fill="var(--testo-2)">di ${it0(ob)} kcal</text>
     ${conMancano ? `<text x="50" y="72" text-anchor="middle" font-size="8.5" fill="${d < 0 ? 'var(--giallo)' : 'var(--testo-2)'}">${d < 0 ? '+' + it0(-d) + ' oltre' : 'mancano ' + it0(d)}</text>` : ''}</svg>`;
@@ -260,9 +260,9 @@ function vistaSettimanaCibo(main, query) {
   const barre = `<div class="carta"><div class="etichetta"><span>${giornoMese(s.lun)} – ${giornoMese(spostaGiorni(s.lun, 6))} · ${esc(s.piano || '—')}</span><span class="cb-giorni"><a class="bottone piccolo-b" href="#/settimana?giorno=${spostaGiorni(s.lun, -7)}" aria-label="Settimana prima">◀</a> <a class="bottone piccolo-b" href="#/settimana?giorno=${spostaGiorni(s.lun, 7)}" aria-label="Settimana dopo">▶</a></span></div>
     ${s.nuova ? `<div class="riga-anello">${anelloCibo(s.kcal, s.obiettivo, true)}<div class="corpo-anello">${barreD(s.tot, s.obM)}</div></div><div class="piccolo">mangiato fino a ${oggi < s.lun ? 'ora' : oggi > spostaGiorni(s.lun, 6) ? 'domenica' : 'oggi'} / obiettivo della settimana</div>` : ''}
     <div class="cb-barre">${s.giorni.map(g => `<a href="#/cibo?giorno=${g.k}"><span>${!g.attivo || g.futuro ? '—' : g.vuoto ? '<span class="testo-giallo">vuoto</span>' : it0(g.kcal)}</span>${g.bonus ? `<span class="testo-giallo">+${g.bonus}⛰</span>` : ''}<span class="cb-coppia"><u style="bottom:${Math.round(g.obiettivo / max * 90)}px"></u>${s.nuova && g.attivo ? `<i class="piano" style="height:${Math.round(g.kcalPiano / max * 90)}px"></i>` : ''}<i class="${g.k === oggi ? 'oggi' : g.k < oggi ? 'passato' : ''}" style="height:${g.attivo && !g.vuoto && !g.futuro ? Math.round(g.kcal / max * 90) : 2}px"></i></span><span><b class="${g.tipo === 'A' ? 'testo-accento' : ''}">${g.tipo}</b> ${CIBO.SETT[CIBO.ds(g.k)].slice(0, 3)}</span></a>`).join('')}</div>
-    ${s.nuova ? '<div class="piccolo"><span class="quadratino" style="background:#5b6470"></span>piano <span class="quadratino" style="background:var(--accento)"></span>mangiato · <span class="testo-giallo">┅</span> obiettivo</div>' : ''}
+    ${s.nuova ? '<div class="piccolo"><span class="quadratino" style="background:var(--spento)"></span>piano <span class="quadratino" style="background:var(--accento)"></span>mangiato · <span class="testo-giallo">┅</span> obiettivo</div>' : ''}
     <div class="cb-riga" style="margin-top:10px">${s.nuova ? `<span class="piccolo">${s.chiusi ? s.chiusi + (s.chiusi === 1 ? ' giorno chiuso' : ' giorni chiusi') + ' e segnati' : 'nessun giorno chiuso e segnato'}${s.vuoti ? ' · ' + s.vuoti + (s.vuoti === 1 ? ' vuoto, non contato' : ' vuoti, non contati') : ''}</span>` : `<strong class="num">${it0(s.kcal)}</strong><span class="piccolo">/ ${it0(s.obiettivo)} kcal${s.n && s.n < 7 ? ' · ' + s.n + ' giorni' : ''}</span>`}<span class="cb-dx ${s.stato === 'ok' ? 'testo-verde' : 'testo-giallo'}">${s.chiusi ? (s.stato === 'ok' ? '✓ ' : s.stato === 'sopra' ? '▲ ' : '▼ ') + segno(s.scarto) + '%' : ''}</span></div>
-    ${s.nuova ? '' : barraT('Proteine al giorno', s.media.p, tg.p, '#5fd3b0') + barraT('Carboidrati', s.media.c, tg.c, '#6ea8ff') + barraT('Grassi', s.media.g, tg.g, '#ffcf5a')}</div>`;
+    ${s.nuova ? '' : barraT('Proteine al giorno', s.media.p, tg.p, 'var(--acqua)') + barraT('Carboidrati', s.media.c, tg.c, 'var(--accento)') + barraT('Grassi', s.media.g, tg.g, 'var(--giallo)')}</div>`;
   main.innerHTML = `<div class="testata"><h1>Settimana</h1><span class="chips" style="margin:0"><a class="chip attivo" href="#/settimana">Settimana</a><a class="chip" href="#/controlli">Mese</a></span></div>${schedeCibo('settimana')}${nonAttivo()}
     <div class="cb-due"><div>${barre}${CIBO.dal(D) ? verdettoHtml(D, vd) : ''}</div><div class="carta"><div class="etichetta"><span>Micro · media della settimana</span><span>LARN</span></div>${s.micro.filter(m => !m.tetto).map(microHtml).join('')}
       <div class="piccolo" style="margin-top:8px">Tetti (non superare)</div>${s.micro.filter(m => m.tetto).map(microHtml).join('')}

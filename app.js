@@ -28,7 +28,8 @@ let statoSync = { stato: 'idle', ultimo: LS.get('ultimoSync', null), errore: '' 
 const SCHEDE = ['Movimenti', 'Scheda', 'Log', 'Scadenze', 'Spesa', 'Pasti', 'Peso', 'Quaderno', 'Bollette', 'Alimenti', 'Salute', 'Attività', 'Uscite', 'Appunti', 'Sezioni appunti', 'Mobilità', 'Diario mobilità', 'Giorni',
   'Piatti', 'Piani', 'Calendario piani', 'Cibo giorni', 'Storico cibo',   // v20
   'Mangiato',   // v21
-  'Posizioni', 'Osservati', 'Universo', 'Prezzi', 'Bilanci', 'Tesi', 'Diario investimenti', 'Macro', 'Eventi', 'Notizie'];   // v24: investimenti
+  'Posizioni', 'Osservati', 'Universo', 'Prezzi', 'Bilanci', 'Tesi', 'Diario investimenti', 'Macro', 'Eventi', 'Notizie',   // v24: investimenti
+  'Dolori', 'Esami', 'Valori esami'];   // v25: salute
 // v11: le righe degli Appunti si inviano solo allo script v11 (quello vecchio le scarterebbe): fino ad allora restano in coda.
 const SCHEDE_V11 = ['Appunti', 'Sezioni appunti'];
 // v20: idem per le schede del cibo
@@ -37,6 +38,9 @@ const SCHEDE_V20 = ['Piatti', 'Piani', 'Calendario piani', 'Cibo giorni'];
 const SCHEDE_V21 = ['Mangiato', 'Categorie'];
 // v24: le schede degli investimenti aspettano lo script 24
 const SCHEDE_V24 = ['Posizioni', 'Osservati', 'Tesi', 'Diario investimenti', 'Eventi', 'Prezzi'];
+// v25: le schede della salute aspettano lo script 25 (fino ad allora restano in coda sul dispositivo)
+const SCHEDE_V25 = ['Dolori', 'Esami', 'Valori esami'];
+function script25() { return Number((dati && dati.versione) || 0) >= 25; }
 function script11() { return Number((dati && dati.versione) || 0) >= 11; }
 
 function datiVuoti() {
@@ -164,7 +168,7 @@ async function sincronizza() {
       coda = coda.filter(o => o !== op);
       LS.set('coda', coda);
     }
-    const inviate = coda.filter(o => o.tipo !== 'quaderno' && (SCHEDE_V11.indexOf(o.scheda) < 0 || script11()) && (SCHEDE_V20.indexOf(o.scheda) < 0 || script20()) && (SCHEDE_V21.indexOf(o.scheda) < 0 || script21()) && (SCHEDE_V24.indexOf(o.scheda) < 0 || script24()));
+    const inviate = coda.filter(o => o.tipo !== 'quaderno' && (SCHEDE_V25.indexOf(o.scheda) < 0 || script25()) && (SCHEDE_V11.indexOf(o.scheda) < 0 || script11()) && (SCHEDE_V20.indexOf(o.scheda) < 0 || script20()) && (SCHEDE_V21.indexOf(o.scheda) < 0 || script21()) && (SCHEDE_V24.indexOf(o.scheda) < 0 || script24()));
     if (inviate.length) {
       inviate.forEach(o => { o._inviata = true; });   // v11: da qui non si uniscono più modifiche a queste operazioni
       await api('sync', { operazioni: inviate });
@@ -211,7 +215,8 @@ function aggiornaStato() {
   else testo = ora ? 'Aggiornato ' + ora : 'Mai sincronizzato';
   if (statoSync.stato === 'offline' && !coda.length && !apSporche) testo = 'Offline' + (ora ? ' · ' + ora : '');
   if (typeof apStatoSalvato === 'function') apStatoSalvato();
-  b.textContent = testo;
+  $('span', b).textContent = testo;   // v25: sul telefono resta il pallino (la scritta solo se c'è qualcosa da dire)
+  b.classList.toggle('quieto', statoSync.stato === 'ok' && !coda.length && !apSporche);
   b.title = statoSync.errore || 'Tocca per sincronizzare';
 }
 
@@ -220,6 +225,7 @@ function ridisegnaSeLibero() {
   if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('#vista').contains(a)) return;
   if (document.body.classList.contains('quaderno-aperto')) return;
   if (AP.ed && AP.ed.inUso()) return;   // v11: mentre si scrive in un appunto
+  if ($('#f-esame') || $('#f-dolore')) return;   // v25: modulo della salute aperto
   disegna();
 }
 
@@ -362,10 +368,11 @@ function pastiOggi() {
 // ───────────────────────── Router ─────────────────────────
 
 const VISTE = {
-  '': vistaHome, finanze: vistaFinanze, movimenti: vistaMovimenti, budget: vistaBudget, bollette: vistaBollette, mutuo: vistaMutuo, scadenze: vistaScadenze, spesa: vistaSpesa,
+  '': vistaHome, finanze: vistaFinanze, movimenti: vistaMovimenti, budget: vistaBudget, bollette: vistaBollette, mutuo: vistaMutuoCasa, dati: vistaDati, scadenze: vistaScadenze, spesa: vistaSpesa,
   allenamento: vistaAllenamento, scheda: vistaScheda, progressi: vistaProgressi, mobilita: vistaMobilita, // v16
   cibo: vistaCibo, dieta: vistaCibo, piano: vistaPiano, controlli: vistaControlli, settimana: vistaSettimanaCibo, alimenti: vistaAlimenti, obiettivi: vistaObiettivi, peso: vistaPeso, impostazioni: main => vistaImpostazioni(main, false),
-  fuori: vistaFuori, uscita: vistaUscita, anno: vistaAnnoFuori, vola: vistaSiVola, // v8
+  meteo: vistaMeteo, salute: vistaSalute, esami: vistaEsami, sonno: vistaSonno,   // v25
+  fuori: vistaFuori, uscita: vistaUscita, anno: vistaAnnoFuori, vola: vistaVolo, // v8
   tranquillita: vistaTranquillita, // v10
   regole: vistaRegole, appunti: vistaAppunti, // v11
   investimenti: vistaInvestimenti, 'inv-settori': vistaInvSettori, 'inv-ricerca': vistaInvRicerca, 'inv-titolo': vistaInvTitolo, 'inv-tesi': vistaInvTesi, // v24
@@ -399,21 +406,18 @@ function disegna() {
   if (p.nome !== 'appunti') lasciaAppunti();
   const vista = VISTE[p.nome] || vistaHome;
   aggiornaBadgeFuori(); // v8
-  $$('#nav a').forEach(a => a.classList.toggle('attiva', a.getAttribute('href') === '#/' + gruppoNav(p.nome)));
+  disegnaTesta(p);   // v25: area, voci e pillole
   const main = $('#vista');
   if (!config.url || !config.token) { vistaImpostazioni(main, true); return; }
   vista(main, p.query);
   window.scrollTo(0, 0);
 }
 
-function bottonePenna() {
-  return '<button class="penna" type="button" title="Appunto rapido (finisce in Appunti → Da sistemare)" onclick="apriRapidoOvunque()">✎</button>';
-}
+function bottonePenna() { return ''; }   // v25: la Nota sta nella barra (tablet e PC) o in alto (telefono)
 
 /** v11: appunto rapido. Nell'app del tablet quello nativo (più veloce), altrove il pop-up della web app. */
 function apriRapidoOvunque() {
-  if (tablet && tablet.appuntoRapido) { try { tablet.appuntoRapido(); return; } catch (e) { /* app vecchia: pop-up web */ } }
-  apriRapido();
+  NOTA.apri();   // v25: nota flottante
 }
 
 // ───────────────────────── Viste ─────────────────────────
@@ -495,14 +499,14 @@ function graficoLinea(W, H, punti, opz) {
   const X = i => pl + (W - pl - pr) * (k === 1 ? 0.5 : i / (k - 1));
   const Y = v => pt + (H - pt - pb) * (1 - (v - min) / (max - min || 1));
   let s = '';
-  for (let v = min; v <= max + 0.1; v += passo) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#333a43"${v ? ' stroke-dasharray="2 4"' : ''}/><text x="${pl - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="#9aa0a6">${numAsse(v)}</text>`;
-  if (opz.rif) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(opz.rif)}" y2="${Y(opz.rif)}" stroke="#fdd663" stroke-dasharray="5 5" opacity=".7"/><text x="${W - pr}" y="${Y(opz.rif) - 5}" text-anchor="end" font-size="12" fill="#fdd663">${esc(opz.rifTesto || '')}</text>`;
+  for (let v = min; v <= max + 0.1; v += passo) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--bordo)"${v ? ' stroke-dasharray="2 4"' : ''}/><text x="${pl - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--testo-2)">${numAsse(v)}</text>`;
+  if (opz.rif) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(opz.rif)}" y2="${Y(opz.rif)}" stroke="var(--giallo)" stroke-dasharray="5 5" opacity=".7"/><text x="${W - pr}" y="${Y(opz.rif) - 5}" text-anchor="end" font-size="12" fill="var(--giallo)">${esc(opz.rifTesto || '')}</text>`;
   const d = punti.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p.y).toFixed(1)).join('');
   s += `<path d="${d}L${X(k - 1)} ${Y(Math.max(min, 0))}L${X(0)} ${Y(Math.max(min, 0))}Z" fill="${opz.col}" opacity=".12"/><path d="${d}" fill="none" stroke="${opz.col}" stroke-width="2.5" stroke-linejoin="round"/>`;
   punti.forEach((p, i) => {
     s += `<circle cx="${X(i)}" cy="${Y(p.y)}" r="${i === k - 1 ? 5 : 3}" fill="${opz.col}"/>`;
-    if (!opz.ogni || i % opz.ogni === 0 || i === k - 1) s += `<text x="${X(i)}" y="${H - 8}" text-anchor="middle" font-size="12" fill="#9aa0a6">${esc(p.x)}</text>`;
-    if (p.nota) s += `<text x="${X(i)}" y="${Y(p.y) - 10}" text-anchor="middle" font-size="12" fill="#e8eaed">${esc(p.nota)}</text>`;
+    if (!opz.ogni || i % opz.ogni === 0 || i === k - 1) s += `<text x="${X(i)}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--testo-2)">${esc(p.x)}</text>`;
+    if (p.nota) s += `<text x="${X(i)}" y="${Y(p.y) - 10}" text-anchor="middle" font-size="12" fill="var(--testo)">${esc(p.nota)}</text>`;
   });
   return `<svg class="grafico-fin" viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
 }
@@ -521,11 +525,11 @@ function cosaFisso(mov, ms) {
 function strisciaMesiFin(W, H, pm, scelto, budget) {
   if (window.innerWidth < 600) { W = 360; H = 70; }   // su telefono: scritte dei mesi leggibili
   const vis = pm.slice(window.innerWidth < 600 ? -12 : -18), k = vis.length, slot = W / Math.max(1, k), max = Math.max(1, budget || 0, ...vis.map(d => d.s)) * 1.05;
-  let s = budget ? `<line x1="0" x2="${W}" y1="${(H - 18) * (1 - budget / max)}" y2="${(H - 18) * (1 - budget / max)}" stroke="#fdd663" stroke-dasharray="4 4" opacity=".6"/>` : '';
+  let s = budget ? `<line x1="0" x2="${W}" y1="${(H - 18) * (1 - budget / max)}" y2="${(H - 18) * (1 - budget / max)}" stroke="var(--giallo)" stroke-dasharray="4 4" opacity=".6"/>` : '';
   vis.forEach((d, i) => {
     const cx = slot * (i + 0.5), h = (H - 18) * d.s / max, on = d.k === scelto;
-    s += `<rect x="${cx - slot * 0.32}" y="${H - 18 - h}" width="${slot * 0.64}" height="${h}" rx="3" fill="${budget && d.s > budget ? '#fdd663' : '#8ab4f8'}" opacity="${on ? 1 : 0.35}"/>`;
-    s += `<text x="${cx}" y="${H - 3}" text-anchor="middle" font-size="12" fill="${on ? '#e8eaed' : '#9aa0a6'}" font-weight="${on ? 700 : 400}">${mb(d.k)}</text>`;
+    s += `<rect x="${cx - slot * 0.32}" y="${H - 18 - h}" width="${slot * 0.64}" height="${h}" rx="3" fill="${budget && d.s > budget ? 'var(--giallo)' : 'var(--accento)'}" opacity="${on ? 1 : 0.35}"/>`;
+    s += `<text x="${cx}" y="${H - 3}" text-anchor="middle" font-size="12" fill="${on ? 'var(--testo)' : 'var(--testo-2)'}" font-weight="${on ? 700 : 400}">${mb(d.k)}</text>`;
     s += `<rect data-pan-mese="${d.k}" x="${cx - slot / 2}" y="0" width="${slot}" height="${H}" fill="transparent" style="cursor:pointer"/>`;
   });
   return `<svg class="grafico-fin" viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
@@ -556,16 +560,16 @@ function graficoAndamento(W, H, a, b, budget, col, piccolo) {
   const max = Math.max(budget || 0, fine(a), fine(b), 1) * 1.1, passo = scalaFin(max);
   const X = i => pl + (W - pl - pr) * i / (k - 1), Y = v => pt + (H - pt - pb) * (1 - v / max);
   let s = '';
-  if (!piccolo) for (let v = 0; v < max; v += passo) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#333a43"${v ? ' stroke-dasharray="2 4"' : ''}/><text x="${pl - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="#9aa0a6">${numAsse(v)}</text>`;
-  if (budget) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(budget)}" y2="${Y(budget)}" stroke="#fdd663" stroke-dasharray="5 5" opacity=".7"/>`;
+  if (!piccolo) for (let v = 0; v < max; v += passo) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--bordo)"${v ? ' stroke-dasharray="2 4"' : ''}/><text x="${pl - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--testo-2)">${numAsse(v)}</text>`;
+  if (budget) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(budget)}" y2="${Y(budget)}" stroke="var(--giallo)" stroke-dasharray="5 5" opacity=".7"/>`;
   const p = arr => arr.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1)).join('');
-  if (b.length) s += `<path d="${p(b)}" fill="none" stroke="#9aa0a6" stroke-width="1.6" stroke-dasharray="3 4"/>`;
+  if (b.length) s += `<path d="${p(b)}" fill="none" stroke="var(--testo-2)" stroke-width="1.6" stroke-dasharray="3 4"/>`;
   if (a.length) {
     s += `<path d="${p(a)}L${X(a.length - 1)} ${Y(0)}L${X(0)} ${Y(0)}Z" fill="${col}" opacity=".12"/><path d="${p(a)}" fill="none" stroke="${col}" stroke-width="2.5"/>`;
-    s += `<circle cx="${X(a.length - 1)}" cy="${Y(fine(a))}" r="5" fill="#e8eaed"/>`;
-    if (!piccolo) s += `<text x="${X(a.length - 1) - 8}" y="${Y(fine(a)) - 10}" text-anchor="end" font-size="13" fill="#e8eaed">${eu(fine(a))}</text>`;
+    s += `<circle cx="${X(a.length - 1)}" cy="${Y(fine(a))}" r="5" fill="var(--testo)"/>`;
+    if (!piccolo) s += `<text x="${X(a.length - 1) - 8}" y="${Y(fine(a)) - 10}" text-anchor="end" font-size="13" fill="var(--testo)">${eu(fine(a))}</text>`;
   }
-  [1, 8, 15, 22, 29].forEach(g => { s += `<text x="${X(g - 1)}" y="${H - 4}" text-anchor="middle" font-size="12" fill="#9aa0a6">${g}</text>`; });
+  [1, 8, 15, 22, 29].forEach(g => { s += `<text x="${X(g - 1)}" y="${H - 4}" text-anchor="middle" font-size="12" fill="var(--testo-2)">${g}</text>`; });
   return `<svg class="grafico-fin" viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
 }
 
@@ -605,7 +609,7 @@ function disegnaFinanze(main) {
   const budget = budgetTotale() || 0;
   const catInfo = {};
   (dati.categorie || []).filter(c => (c.tipo || 'Spesa') === 'Spesa').forEach((c, i) => { catInfo[c.nome] = { budget: n(c.budget) || 0, col: COLORI_CAT[i % COLORI_CAT.length] }; });
-  const info = c => catInfo[c] || (catInfo[c] = { budget: 0, col: '#9aa0a6' });
+  const info = c => catInfo[c] || (catInfo[c] = { budget: 0, col: 'var(--testo-2)' });
   const pmT = perMeseFin(mov, mesi);
   const ms = unMese ? [st.mese] : mesiDelPeriodo(mesi, st.periodo, ultimo);
   if (!ms.length) { st.periodo = '12'; return disegnaFinanze(main); }
@@ -648,7 +652,7 @@ function disegnaFinanze(main) {
       <div class="carta"><div class="etichetta">Spese fisse</div><div class="grande num">${eu(F)}</div><div class="riga2">${Math.round(F / Sx * 100)}% del mese · variabili ${eu(S - F)}</div></div></div>
     <div class="carta" style="margin-top:12px"><div class="etichetta">Andamento del mese</div>
       <div class="piccolo">spesa sommata giorno per giorno · ━ ${ml(st.mese)}${prec ? ' · ┅ ' + ml(prec.k) : ''}${budget ? ' · <span class="testo-giallo">┅ budget</span>' : ''}</div>
-      ${graficoAndamento(940, 220, a, b, budget, '#8ab4f8', false)}
+      ${graficoAndamento(940, 220, a, b, budget, 'var(--accento)', false)}
       <p class="piccolo">${a.length >= 15 ? `A metà mese avevi speso <strong>${eu(a[14])}</strong>${b.length >= 15 ? ` (il mese prima ${eu(b[14])})` : ''}. ` : ''}In media <strong>${eu(x.s / Math.max(1, a.length))} al giorno</strong>${sup >= 0 ? `; budget superato il <strong>${sup + 1}</strong>` : ''}${inCorso && a.length ? `; a questo ritmo il mese chiude a <strong>${eu(x.s / a.length * new Date(Number(st.mese.slice(0, 4)), Number(st.mese.slice(5, 7)), 0).getDate())}</strong>` : ''}.</p></div>`;
   } else {
     h += `<div class="griglia-2 pan-kpi">
@@ -661,7 +665,7 @@ function disegnaFinanze(main) {
     const punti = pm.map(y => { acc += y.e - y.s; return { x: mb(y.k), y: acc }; });
     punti[punti.length - 1].nota = (acc >= 0 ? '+' : '') + eu(acc);
     const senzaEntrate = pm.filter(y => !y.e).map(y => ml(y.k));
-    h += `<div class="carta" style="margin-top:12px"><div class="etichetta">Risparmio accumulato</div>${graficoLinea(940, 220, punti, { col: '#81c995', ogni: nM > 14 ? 2 : 1 })}
+    h += `<div class="carta" style="margin-top:12px"><div class="etichetta">Risparmio accumulato</div>${graficoLinea(940, 220, punti, { col: 'var(--verde)', ogni: nM > 14 ? 2 : 1 })}
       <p class="piccolo">${R >= 0 ? 'Le entrate superano le spese di' : 'Le spese superano le entrate di'} <strong>${eu(Math.abs(R))}</strong> nel periodo.${nM > 1 ? ` Il mese più caro è stato <strong>${ml(alto.k)}</strong> (${eu(alto.s)}), il più leggero <strong>${ml(basso.k)}</strong> (${eu(basso.s)}).` : ''}${senzaEntrate.length && senzaEntrate.length < nM ? ` Senza entrate: <strong>${senzaEntrate.join(', ')}</strong> (lo stipendio può arrivare il primo del mese dopo).` : ''}</p></div>`;
   }
 
@@ -698,19 +702,18 @@ function disegnaFinanze(main) {
   h += `<h2>Fisse e variabili</h2><p class="piccolo sotto-h2">quelle che arrivano comunque e quelle che decidi tu</p>
     <div class="carta"><div class="cb-riga"><button type="button" class="piccolo-b cb-dx" id="fisse-apri" aria-expanded="${!!st.fisse}">✎ Cosa è fisso</button></div>${st.fisse ? cosaFisso(mov, ms) : ''}<div class="fisse-var"><div>
       <div class="etichetta">Fisse ${eu(F)} · variabili ${eu(S - F)}</div>
-      <div class="barra-fv"><span style="width:${F / Sx * 100}%;background:#8ab4f8"></span><span style="width:${100 - F / Sx * 100}%;background:#f6ae6b"></span></div>
+      <div class="barra-fv"><span style="width:${F / Sx * 100}%;background:var(--accento)"></span><span style="width:${100 - F / Sx * 100}%;background:var(--arancio)"></span></div>
       ${unMese ? `<div class="riga2">variabili del mese <strong class="${S - F > medVar ? 'testo-giallo' : 'testo-verde'}">${medVar ? piuMeno((S - F - medVar) / medVar) : '—'}</strong> rispetto alla media (${eu(medVar)})</div>`
-        : `<div class="riga2"><span class="pallino" style="background:#8ab4f8"></span>fisse ${eu(F / nM)}/mese · <span class="pallino" style="background:#f6ae6b"></span>variabili ${eu((S - F) / nM)}/mese</div>`}
+        : `<div class="riga2"><span class="pallino" style="background:var(--accento)"></span>fisse ${eu(F / nM)}/mese · <span class="pallino" style="background:var(--arancio)"></span>variabili ${eu((S - F) / nM)}/mese</div>`}
       <div class="etichetta" style="margin-top:14px">Variabili mese per mese</div>
-      ${graficoLinea(440, 150, serieVar, { col: '#f6ae6b', ogni: 3, rif: medVar, rifTesto: 'media' })}
+      ${graficoLinea(440, 150, serieVar, { col: 'var(--arancio)', ogni: 3, rif: medVar, rifTesto: 'media' })}
       ${unMese ? '' : `<p class="piccolo">Le variabili sono il margine vero: <strong>−10%</strong> vale <strong>${eu((S - F) * 0.1 / nM * 12)} all'anno</strong>.</p>`}</div>
       <ul class="elenco">${vk.length ? vk.map(k => `<li><div class="corpo">${k}</div><div class="num">${eu(voci[k])}${unMese ? '' : ` <span class="piccolo">· ${eu(voci[k] / nM)}/mese</span>`}</div></li>`).join('') : '<li class="vuoto">Nessuna spesa fissa.</li>'}</ul></div></div>`;
 
-  h += sezioneMutuo();   // v18.1
+  h += collegamentoMutuo();   // v25: il mutuo ha la sua pagina
   h += `${sezioneDaAssegnare()}${bottonePenna('Movimenti')}`;
   main.innerHTML = h;
   collegaFinanze(main);
-  collegaMutuo(main);   // v18.1
 }
 
 /**
@@ -749,14 +752,14 @@ function collegaMutuo(main) {
       p.push(X(m.pagate + mesi).toFixed(1) + ',' + Y(0).toFixed(1));
       return `<polyline points="${X(m.pagate).toFixed(1)},${Y(B).toFixed(1)} ${p.join(' ')}" fill="none" stroke="${col}" stroke-width="2" stroke-dasharray="6 4"/>`;
     };
-    g.innerHTML = linea(RA, resta, '#81c995') + linea(m.R, mesiB, '#f6ae2d');
+    g.innerHTML = linea(RA, resta, 'var(--verde)') + linea(m.R, mesiB, 'var(--arancio)');
     box.innerHTML = `<p class="piccolo" style="margin:6px 0">Debito da ${euro0.format(B)} a <strong>${euro0.format(B2)}</strong>. Interessi che restano oggi: ${euro0.format(intOra)}.</p>
       <div class="mutuo-sim-scelte">
-        <div class="mutuo-sim-a"><div class="etichetta"><span class="pallino" style="background:#81c995"></span>A · stessa durata, rata più bassa</div>
+        <div class="mutuo-sim-a"><div class="etichetta"><span class="pallino" style="background:var(--verde)"></span>A · stessa durata, rata più bassa</div>
           <div class="grande num">${euro.format(RA)}<span class="piccolo"> /mese</span></div>
           <div class="piccolo">−${euro.format(m.R - RA)} al mese · fine sempre ${esc(mese(m.fine))}</div>
           <div>interessi risparmiati <strong class="testo-verde">${euro0.format(intOra - intA)}</strong></div></div>
-        <div class="mutuo-sim-b"><div class="etichetta"><span class="pallino" style="background:#f6ae2d"></span>B · stessa rata, finisci prima</div>
+        <div class="mutuo-sim-b"><div class="etichetta"><span class="pallino" style="background:var(--arancio)"></span>B · stessa rata, finisci prima</div>
           <div class="grande num">${esc(mese(fineB))}</div>
           <div class="piccolo">${anniMesi(resta - mesiB)} prima · rata sempre ${euro.format(m.R)}</div>
           <div>interessi risparmiati <strong class="testo-verde">${euro0.format(intOra - intB)}</strong></div></div></div>
@@ -808,15 +811,15 @@ function sezioneMutuo() {
   const xo = X(m.pagate), yo = Y(m.residuo);
   const anni = []; const a0 = m.dataRata(0).getFullYear(), a1 = m.fine.getFullYear();
   for (let a = Math.ceil(a0 / 5) * 5; a <= a1; a += 5) { const k = (a - a0) * 12 - m.dataRata(0).getMonth(); if (k > 0 && k < m.N) anni.push([X(k), a]); }
-  const assi = [0, 0.5, 1].map(f => `<line x1="${sx}" x2="${W - dx}" y1="${Y(m.C * f)}" y2="${Y(m.C * f)}" stroke="rgba(154,160,166,.18)"/><text x="${sx - 6}" y="${Y(m.C * f) + 4}" text-anchor="end" font-size="11" fill="#9aa0a6">${Math.round(m.C * f / 1000)}k</text>`).join('');
+  const assi = [0, 0.5, 1].map(f => `<line x1="${sx}" x2="${W - dx}" y1="${Y(m.C * f)}" y2="${Y(m.C * f)}" stroke="color-mix(in srgb, var(--testo-2) 18%, transparent)"/><text x="${sx - 6}" y="${Y(m.C * f) + 4}" text-anchor="end" font-size="11" fill="var(--testo-2)">${Math.round(m.C * f / 1000)}k</text>`).join('');
   const svg = `<svg viewBox="0 0 ${W} ${H}" class="grafico" role="img" aria-label="Debito residuo del mutuo nel tempo">${assi}
-    <polygon points="${X(0)},${Y(0)} ${fatti.join(' ')} ${xo},${yo} ${xo},${Y(0)}" fill="rgba(129,201,149,.18)"/>
-    <polyline points="${punti.join(' ')}" fill="none" stroke="#8ab4f8" stroke-width="2"/><g id="mutuo-sim"></g>
-    <line x1="${xo}" x2="${xo}" y1="${top}" y2="${Y(0)}" stroke="#fdd663" stroke-dasharray="4 3"/><circle cx="${xo}" cy="${yo}" r="4.5" fill="#fdd663"/>
-    <text x="${xo + 8}" y="${top + 10}" font-size="12" fill="#fdd663">oggi · ${euro0.format(m.residuo)}</text>
-    ${anni.map(a => `<text x="${a[0]}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#9aa0a6">${a[1]}</text>`).join('')}</svg>`;
+    <polygon points="${X(0)},${Y(0)} ${fatti.join(' ')} ${xo},${yo} ${xo},${Y(0)}" fill="color-mix(in srgb, var(--verde) 18%, transparent)"/>
+    <polyline points="${punti.join(' ')}" fill="none" stroke="var(--blu)" stroke-width="2"/><g id="mutuo-sim"></g>
+    <line x1="${xo}" x2="${xo}" y1="${top}" y2="${Y(0)}" stroke="var(--giallo)" stroke-dasharray="4 3"/><circle cx="${xo}" cy="${yo}" r="4.5" fill="var(--giallo)"/>
+    <text x="${xo + 8}" y="${top + 10}" font-size="12" fill="var(--giallo)">oggi · ${euro0.format(m.residuo)}</text>
+    ${anni.map(a => `<text x="${a[0]}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--testo-2)">${a[1]}</text>`).join('')}</svg>`;
   const q = m.pagate / m.N;
-  return `<h2>Mutuo</h2><p class="piccolo sotto-h2">tasso fisso ${String(Math.round(m.tasso * 100) / 100).replace('.', ',')}% · rata ${euro.format(m.R)} · rate contate come pagate fino a oggi</p>
+  return `<p class="piccolo mutuo-sotto">tasso fisso ${String(Math.round(m.tasso * 100) / 100).replace('.', ',')}% · rata ${euro.format(m.R)} · rate contate come pagate fino a oggi</p>
     <div class="carta"><div class="griglia-4 mutuo-kpi">
       <div><div class="piccolo">debito residuo</div><div class="grande num">${euro0.format(m.residuo)}</div><div class="piccolo">capitale restituito ${euro0.format(m.capitalePagato)}</div></div>
       <div><div class="piccolo">rate pagate</div><div class="grande num">${m.pagate}/${m.N}</div><div class="piccolo">${pct.format(q)} · mancano ${m.N - m.pagate}</div></div>
@@ -828,6 +831,16 @@ function sezioneMutuo() {
         <div class="mutuo-sim-riga"><label>Versamento <input id="mutuo-extra" type="text" inputmode="decimal" placeholder="es. 10000" value="${esc(LS.get('mutuoExtra', ''))}"> €</label>
           <span class="chips">${[5000, 10000, 20000].map(v => `<button type="button" class="chip" data-mutuo-extra="${v}">${euro0.format(v)}</button>`).join('')}</span></div>
         <div id="mutuo-sim-esito"><p class="piccolo">Scrivi una cifra: vedi come cambiano rata, durata e interessi.</p></div></div></div>`;
+}
+
+/** v25: pagina Mutuo (prima in fondo alla Panoramica). */
+function vistaMutuoCasa(main) {
+  main.innerHTML = `<div class="testata"><h1>Mutuo</h1></div>${sezioneMutuo() || '<div class="carta vuoto">Mancano i dati del mutuo: si scrivono nella scheda Parametri del foglio (capitale, rate totali, prima rata, tasso).</div>'}`;
+  collegaMutuo(main);
+}
+function collegamentoMutuo() {
+  const m = pianoMutuo();
+  return m ? `<a class="carta riga-avviso mutuo-vai" href="#/mutuo"><span><strong>Mutuo</strong> <span class="piccolo">debito ${euro0.format(m.residuo)} · ${m.pagate} rate su ${m.N}</span></span><span>›</span></a>` : '';
 }
 
 function dettaglioCatMeseFin(mov, c, tot, mc, bud, col, mese, prec) {
@@ -1061,9 +1074,9 @@ function disegnaMovimenti(main) {
 
 // v11 §4: prima le schede per vedere, poi Regole (per modificare), poi budget e mutuo.
 // v15.1: prima le tre schede per analizzare (dal generale al dettaglio), poi le impostazioni (Regole, Budget, Mutuo).
-const SCHEDE_FINANZE = [['finanze', 'Panoramica'], ['bollette', 'Bollette'], ['movimenti', 'Movimenti']];
+const SCHEDE_FINANZE = [['finanze', 'Panoramica'], ['bollette', 'Bollette'], ['movimenti', 'Movimenti'], ['mutuo', 'Mutuo']];   // v25: + Mutuo
 // v18 (W1): "Mutuo" diventa "Dati" (carica movimenti + specifiche del mutuo); l'indirizzo #/mutuo resta.
-const SCHEDE_FINANZE_IMP = [['regole', 'Regole'], ['budget', 'Budget'], ['mutuo', 'Dati']];
+const SCHEDE_FINANZE_IMP = [['regole', 'Regole'], ['budget', 'Budget'], ['dati', 'Dati']];
 
 /** v11 §4: link piccolo in fondo a Movimenti e Bollette verso la scheda Regole (vai = riquadro da mostrare). */
 function linkRegole(vai) {
@@ -1084,13 +1097,7 @@ function vistaRegole(main, query) {
   disegnaGruppiBollette($('#gb-box', main)).then(() => { if (vai === 'bollette') scorri('gruppi-bollette'); });
 }
 
-function schedeFinanze(attiva) {
-  const a = (s, cl) => `<a href="#/${s[0]}" class="${cl} ${s[0] === attiva ? 'attiva' : ''}">${s[1]}</a>`;
-  // v18 (W1): niente scritta "impostazioni": l'icona ⚙ separa le schede per analizzare da quelle per regolare (solo bordo).
-  // Due gruppi: sul telefono vanno su due righe intere (prima alcune restavano fuori dallo schermo).
-  return `<nav class="schede-fin"><span class="gr">${SCHEDE_FINANZE.map(s => a(s, '')).join('')}</span>`
-    + `<span class="gr"><span class="schede-ingr" title="Regolazioni" aria-label="Regolazioni">⚙</span>${SCHEDE_FINANZE_IMP.map(s => a(s, 'reg')).join('')}</span></nav>`;
-}
+function schedeFinanze() { return ''; }   // v25: le pillole stanno nella testata (aspetto.js)
 
 // Budget dinamico (SPEC v6 §F2) ────────────────────────────
 // Totale = media delle ENTRATE degli ultimi N mesi chiusi (v23.1: N da 1 a 12, parametro "Budget: mesi della media", di base 3)
@@ -1346,7 +1353,7 @@ function vistaBollette(main, query) {
         ${x === g ? `<li class="gruppo-aperto"><div class="due-col"><div>
           <div class="etichetta">${esc(g.nome)} · mese per mese</div>
           <p class="piccolo" style="margin:0"><span class="quadratino" style="background:${colore(ig)}"></span> ultimi 12 mesi
-            <span class="quadratino" style="background:#5a6b8c"></span> anno prima</p>
+            <span class="quadratino" style="background:var(--spento)"></span> anno prima</p>
           ${graficoBollette(g.mesi || [], (casa.mesi || []).slice(12).map(m => daChiave(m + '-01').toLocaleDateString('it-IT', { month: 'narrow' })), colore(ig))}</div>
           <div>
           <div class="budget-testa"><span>Ultima bolletta</span><strong class="num ${g.scarto >= 20 ? 'testo-giallo' : ''}">${g.ultima ? euro0.format(g.ultima.importo) + ' · ' + dataBreve(g.ultima.data) : '—'}${g.scarto != null ? ' · ' + (g.scarto > 0 ? '+' : '') + g.scarto + '% vs media' : ''}</strong></div>
@@ -1390,9 +1397,9 @@ function graficoBollette(mesi, lettere, colore) {
   for (let i = 0; i < 12; i++) {
     const prima = mesi[i] || 0, ora = mesi[i + 12] || 0, x = 2 + i * w;
     const h1 = (H - b - 6) * prima / max, h2 = (H - b - 6) * ora / max;
-    s += `<rect x="${x + w * 0.12}" y="${H - b - h1}" width="${w * 0.36}" height="${h1}" rx="2" fill="#5a6b8c"/>`;
+    s += `<rect x="${x + w * 0.12}" y="${H - b - h1}" width="${w * 0.36}" height="${h1}" rx="2" fill="var(--spento)"/>`;
     s += `<rect x="${x + w * 0.5}" y="${H - b - h2}" width="${w * 0.36}" height="${h2}" rx="2" fill="${colore}"/>`;
-    s += `<text x="${x + w / 2}" y="${H - 5}" text-anchor="middle" font-size="11" fill="#9aa0a6">${esc(lettere[i] || '')}</text>`;
+    s += `<text x="${x + w / 2}" y="${H - 5}" text-anchor="middle" font-size="11" fill="var(--testo-2)">${esc(lettere[i] || '')}</text>`;
   }
   return `<svg class="grafico-bollette" viewBox="0 0 ${W} ${H}" role="img" aria-label="Importi mese per mese">${s}</svg>`;
 }
@@ -1414,7 +1421,7 @@ function valoreCampo(v, tipo) {
   return String(v);
 }
 
-function vistaMutuo(main) {
+function vistaDati(main) {
   // v18 (W4): "Dati" = Carica movimenti (export Intesa trascinato o scelto). v18.1: tolte le specifiche del mutuo
   // (inserite una volta nel foglio); il mutuo si vede in Panoramica.
   const imp = dati.importMovimenti || null;
@@ -1430,7 +1437,7 @@ function vistaMutuo(main) {
       <div id="carica-esito"></div>
       ${imp && imp.quando ? `<p class="piccolo" style="margin:10px 0 0">Ultimo import: ${esc(dataOraBreve(imp.quando))}${imp.automatico ? ' (automatico)' : ''}${imp.ultimoMovimento ? ' · ultimo movimento ' + esc(giornoMese(imp.ultimoMovimento)) : ''}</p>` : ''}
     </div>
-    <p class="piccolo" style="margin-top:14px">Il mutuo è in fondo alla <a href="#/finanze">Panoramica</a> (v18.1: i suoi dati stanno nella scheda Parametri del foglio).</p>`;
+    <p class="piccolo" style="margin-top:14px">I dati del mutuo stanno nella scheda Parametri del foglio; la pagina è <a href="#/mutuo">Mutuo</a>.</p>`;
   caricaMovimenti(main);
 }
 
@@ -1627,7 +1634,7 @@ function vistaScadenze(main, query) {
       </div>
       <button class="primario" type="submit">Aggiungi</button>
     </form>
-    ${bottonePenna('Scadenze')}`;
+    ${anteprimeVita()}`;   // v25: anteprime di Liste e Appunti
 
   const form = $('#f-scad');
   form.onsubmit = e => {
@@ -2227,9 +2234,7 @@ function riquadroRiscaldamento() {
 const SCHEDE_ALL = [['allenamento', 'Oggi'], ['scheda', 'Scheda'], ['mobilita', 'Mobilità'], ['progressi', 'Progressi']];   // v16: + Mobilità
 const FINITO_WEB = 'Allenamento completato';
 
-function schedeAll(attiva) {
-  return `<nav class="schede-fin">${SCHEDE_ALL.map(s => `<a href="#/${s[0]}" class="${s[0] === attiva ? 'attiva' : ''}">${s[1]}</a>`).join('')}</nav>`;
-}
+function schedeAll() { return ''; }   // v25
 
 function eserciziDel(giorno) {
   return righe('Scheda').filter(e => normalizza(e.Giorno) === normalizza(giorno) && String(e.Esercizio || '').trim())
@@ -2527,12 +2532,12 @@ function vistaProgressi(main, query) {
       <p class="piccolo"><span class="quadratino" style="background:var(--accento)"></span>palestra <span class="quadratino" style="background:var(--verde)"></span>cardio / montagna</p></div>
     <div class="carta" style="margin-top:12px"><div class="etichetta">Volume settimanale (t)</div>
       <svg class="grafico-bollette" viewBox="0 0 ${W} ${H}" role="img" aria-label="Volume settimanale">${vol.map((v, i) =>
-        `<rect x="${i * W / 8 + 8}" y="${H - 18 - (H - 26) * v / maxV}" width="${W / 8 - 16}" height="${(H - 26) * v / maxV}" rx="3" fill="${i === 7 ? '#7fd4ff' : '#4f7fc0'}"/>
-         <text x="${i * W / 8 + W / 16}" y="${H - 4}" text-anchor="middle" font-size="10" fill="#9aa0a6">S${i + 1}</text>`).join('')}</svg></div>
+        `<rect x="${i * W / 8 + 8}" y="${H - 18 - (H - 26) * v / maxV}" width="${W / 8 - 16}" height="${(H - 26) * v / maxV}" rx="3" fill="${i === 7 ? 'var(--blu)' : '#4f7fc0'}"/>
+         <text x="${i * W / 8 + W / 16}" y="${H - 4}" text-anchor="middle" font-size="10" fill="var(--testo-2)">S${i + 1}</text>`).join('')}</svg></div>
     <div class="carta" style="margin-top:12px">
       <div class="budget-testa"><label class="etichetta" style="margin:0">Carico · <select id="pr-es" class="cat-riga">${nomi.map(x => `<option ${x === scelto ? 'selected' : ''}>${esc(x)}</option>`).join('') || '<option>—</option>'}</select></label>
         <span class="${delta > 0 ? 'testo-verde' : 'piccolo'}">${delta ? (delta > 0 ? '+' : '') + num1.format(delta) + ' kg in 8 sett.' : ''}</span></div>
-      <svg class="grafico-bollette" viewBox="0 0 ${W} ${H}" role="img" aria-label="Carico per settimana">${puntiKg ? `<polyline points="${puntiKg}" fill="none" stroke="var(--verde)" stroke-width="2.5"/>` : '<text x="10" y="60" font-size="12" fill="#9aa0a6">nessun carico segnato</text>'}</svg>
+      <svg class="grafico-bollette" viewBox="0 0 ${W} ${H}" role="img" aria-label="Carico per settimana">${puntiKg ? `<polyline points="${puntiKg}" fill="none" stroke="var(--verde)" stroke-width="2.5"/>` : '<text x="10" y="60" font-size="12" fill="var(--testo-2)">nessun carico segnato</text>'}</svg>
       <div class="budget-testa"><span>Record</span><strong>${rec ? esc(rec['Peso (kg)']) + ' kg × ' + esc(rec.Ripetizioni) + ' · ' + dataBreve(rec.Data) : '—'}</strong></div>
       <div class="budget-testa"><span>Fermo da ${fermo ? fermo.sett + ' settimane' : '—'}</span><strong class="testo-giallo">${fermo ? esc(fermo.nome) + ' ' + num1.format(fermo.kg) + ' kg' : ''}</strong></div></div>
     ${rigaBatteria()}`;
@@ -2613,7 +2618,7 @@ async function salvaParametri(valori, messaggio) {
 function anelloSvg(valore, obiettivo, testo, sotto) {
   const f = obiettivo > 0 ? Math.min(1, valore / obiettivo) : 0, r = 42, cir = 2 * Math.PI * r;
   return `<svg class="anello" viewBox="0 0 100 100" role="img" aria-label="${esc(testo)} ${esc(sotto)}">
-    <circle cx="50" cy="50" r="${r}" fill="none" stroke="rgba(90,200,255,.15)" stroke-width="9"/>
+    <circle cx="50" cy="50" r="${r}" fill="none" stroke="color-mix(in srgb, var(--accento) 15%, transparent)" stroke-width="9"/>
     <circle cx="50" cy="50" r="${r}" fill="none" stroke="${valore > obiettivo * 1.1 ? 'var(--giallo)' : 'var(--accento)'}" stroke-width="9" stroke-linecap="round"
       stroke-dasharray="${cir * f} ${cir}" transform="rotate(-90 50 50)"/>
     <text x="50" y="50" text-anchor="middle" font-size="17" font-weight="700" fill="var(--testo)">${esc(testo)}</text>
@@ -2717,6 +2722,7 @@ function graficoPeso(misure, giorni) {
 // Impostazioni ────────────────────────────
 
 function vistaImpostazioni(main, primaVolta) {
+  if (!primaVolta) { vistaStato(main); return; }   // v25: "Impostazioni e stato" (aspetto.js)
   if (tablet) {
     main.innerHTML = `<h1>Impostazioni</h1><div class="carta">
       <p>Su questo tablet indirizzo e token si gestiscono nell'app.</p>
@@ -2727,7 +2733,7 @@ function vistaImpostazioni(main, primaVolta) {
     return;
   }
   main.innerHTML = `
-    <h1>${primaVolta ? 'Benvenuto' : 'Impostazioni'}</h1>
+    <h1 style="display:block">${primaVolta ? 'Benvenuto' : 'Impostazioni'}</h1>
     ${primaVolta ? '<p>Per collegare l\'app al foglio servono l\'indirizzo dello script e il token. Il token lo trovi nel foglio, menu <strong>Assistente → Mostra token per le app</strong>.</p>' : ''}
     <form class="carta" id="f-conf" style="display:flex;flex-direction:column;gap:12px">
       <label class="campo">Indirizzo dello script (finisce con /exec)<input name="url" type="url" value="${esc(config.url)}" required></label>
@@ -2907,8 +2913,11 @@ const TIPI_FUORI = {
 };
 const FILTRI_FUORI = [['tutte', 'tutte'], ['voli', '🪂 voli'], ['montagna', '⛰ montagna'], ['scalate', '🧗 scalate'], ['neve', '❄ neve'], ['bici', '🚵 bici']];
 
+/** v25: Uscite ha dentro Diario e Anno; la singola uscita si apre dal Diario. */
 function schedeFuori(attiva) {
-  return `<nav class="schede-fin">${SCHEDE_FUORI.map(s => `<a href="#/${s[0]}" class="${s[0] === attiva ? 'attiva' : ''}">${s[1]}</a>`).join('')}</nav>`;
+  if (attiva === 'vola') return '';
+  if (attiva === 'uscita') return '<p class="riga-str"><a class="bottone piccolo-b" href="#/fuori">‹ Diario</a></p>';
+  return `<nav class="seg seg-pag">${[['fuori', 'Diario'], ['anno', 'Anno']].map(s => `<a href="#/${s[0]}" class="${s[0] === attiva ? 'attiva' : ''}">${s[1]}</a>`).join('')}</nav>`;
 }
 
 function tipoUscita(u) { return normalizza(u['Tipo scelto']) || normalizza(u.Tipo) || 'da classificare'; }
@@ -3130,11 +3139,11 @@ function svgTraccia(t, volo) {
   const s = Math.min((W - 2 * m) / dx, (H - 2 * m) / dy);
   const X = x => m + (x[1] - Math.min(...lo)) * cx * s + ((W - 2 * m) - dx * s) / 2, Y = x => H - m - (x[0] - Math.min(...la)) * s - ((H - 2 * m) - dy * s) / 2;
   const a = p[0], b = p[p.length - 1];
-  const et = (x, testo, sopra) => `<text x="${Math.min(W - 4, Math.max(4, X(x))).toFixed(0)}" y="${(Y(x) + (sopra ? -10 : 18)).toFixed(0)}" text-anchor="${X(x) > W / 2 ? 'end' : 'start'}" font-size="11" fill="#e8eefc">${testo}</text>`;
+  const et = (x, testo, sopra) => `<text x="${Math.min(W - 4, Math.max(4, X(x))).toFixed(0)}" y="${(Y(x) + (sopra ? -10 : 18)).toFixed(0)}" text-anchor="${X(x) > W / 2 ? 'end' : 'start'}" font-size="11" fill="var(--testo)">${testo}</text>`;
   return `<svg class="traccia" viewBox="0 0 ${W} ${H}" role="img" aria-label="traccia GPS">
-    <rect width="${W}" height="${H}" rx="12" fill="#14333a"/>
-    <polyline points="${p.map(x => X(x).toFixed(1) + ',' + Y(x).toFixed(1)).join(' ')}" fill="none" stroke="#6ee7a8" stroke-width="3" stroke-linejoin="round"/>
-    <circle cx="${X(a)}" cy="${Y(a)}" r="6" fill="#ffcf5a"/><circle cx="${X(b)}" cy="${Y(b)}" r="6" fill="#7fd4ff"/>
+    <rect width="${W}" height="${H}" rx="12" fill="var(--superficie-2)"/>
+    <polyline points="${p.map(x => X(x).toFixed(1) + ',' + Y(x).toFixed(1)).join(' ')}" fill="none" stroke="var(--verde)" stroke-width="3" stroke-linejoin="round"/>
+    <circle cx="${X(a)}" cy="${Y(a)}" r="6" fill="var(--giallo)"/><circle cx="${X(b)}" cy="${Y(b)}" r="6" fill="var(--blu)"/>
     ${et(a, (volo ? 'decollo ' : 'partenza ') + (a[2] != null && !isNaN(a[2]) ? intIt(a[2]) + ' m' : ''), Y(a) > 30)}
     ${et(b, (volo ? 'atterraggio ' : 'arrivo ') + (b[2] != null && !isNaN(b[2]) ? intIt(b[2]) + ' m' : ''), Y(b) > 30)}</svg>`;
 }
@@ -3269,10 +3278,10 @@ function vistaAnnoFuori(main, query) {
     ${schedeFuori('anno')}
     <div class="carta"><div class="etichetta">Uscite per mese · ${anno}</div>
       <svg class="grafico-bollette" viewBox="0 0 ${W} ${H}" role="img" aria-label="uscite per mese">${perMese.map((x, i) => `
-        <rect x="${i * bw + 4}" y="${H - 18 - (H - 26) * x.m / max}" width="${bw / 2 - 4}" height="${(H - 26) * x.m / max}" rx="2" fill="#7fd4ff"/>
-        <rect x="${i * bw + bw / 2}" y="${H - 18 - (H - 26) * x.v / max}" width="${bw / 2 - 4}" height="${(H - 26) * x.v / max}" rx="2" fill="#6ee7a8"/>
-        <text x="${i * bw + bw / 2}" y="${H - 4}" text-anchor="middle" font-size="10" fill="#9aa0a6">${'GFMAMGLASOND'.charAt(i)}</text>`).join('')}</svg>
-      <p class="piccolo"><span class="quadratino" style="background:#7fd4ff"></span>montagna e altro <span class="quadratino" style="background:#6ee7a8"></span>voli</p></div>
+        <rect x="${i * bw + 4}" y="${H - 18 - (H - 26) * x.m / max}" width="${bw / 2 - 4}" height="${(H - 26) * x.m / max}" rx="2" fill="var(--blu)"/>
+        <rect x="${i * bw + bw / 2}" y="${H - 18 - (H - 26) * x.v / max}" width="${bw / 2 - 4}" height="${(H - 26) * x.v / max}" rx="2" fill="var(--verde)"/>
+        <text x="${i * bw + bw / 2}" y="${H - 4}" text-anchor="middle" font-size="10" fill="var(--testo-2)">${'GFMAMGLASOND'.charAt(i)}</text>`).join('')}</svg>
+      <p class="piccolo"><span class="quadratino" style="background:var(--blu)"></span>montagna e altro <span class="quadratino" style="background:var(--verde)"></span>voli</p></div>
     <div class="carta" style="margin-top:12px"><div class="etichetta">Decolli più usati</div>
       ${piu.map(k => `<div class="budget-testa riga-sottile"><span>${esc(k)}</span><span class="piccolo">${dec[k].n} ${dec[k].n === 1 ? 'volo' : 'voli'} · ${oreMinuti(dec[k].min)}</span></div>`).join('') || '<p class="piccolo">nessun volo</p>'}</div>
     <div class="carta" style="margin-top:12px"><div class="etichetta">Record</div>
@@ -3448,12 +3457,12 @@ function perVotoHtml(titolo, v) {
 
 /** Previsione Open-Meteo di un preferito (cache di un'ora, come v9). */
 async function previsioneVolo(p) {
-  const chiaveC = 'sivola9:' + p.lat.toFixed(3) + ',' + p.lon.toFixed(3);
+  const chiaveC = 'sivola25:' + p.lat.toFixed(3) + ',' + p.lon.toFixed(3);
   let j = LS.get(chiaveC, null);
   if (!j || Date.now() - j.alle > 3600e3) {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&forecast_days=3&timezone=Europe%2FRome` +
       (p.quota ? '&elevation=' + p.quota : '') + '&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m,wind_speed_850hPa,precipitation_probability,precipitation,' +
-      'temperature_2m,dew_point_2m,shortwave_radiation,cloud_cover_low,' + LIVELLI_VOLO.map(l => `temperature_${l}hPa,geopotential_height_${l}hPa,wind_speed_${l}hPa,wind_direction_${l}hPa`).join(',') +
+      'temperature_2m,dew_point_2m,shortwave_radiation,cloud_cover_low,cape,' + LIVELLI_VOLO.map(l => `temperature_${l}hPa,relative_humidity_${l}hPa,geopotential_height_${l}hPa,wind_speed_${l}hPa,wind_direction_${l}hPa`).join(',') +
       '&daily=sunrise,sunset&wind_speed_unit=kmh';
     j = await (await fetch(url)).json();
     if (!j.hourly) throw new Error('previsione non valida');
@@ -3482,6 +3491,7 @@ async function calcolaVoli() {
     let j;
     try { j = await previsioneVolo(p); } catch (e) { voce.errore = 'previsione non disponibile (serve la rete)'; continue; }
     const h = j.hourly, quota = j.elevation != null ? j.elevation : (p.quota || 0);
+    voce.j = j; voce.quota = quota;   // v25: windgram ed emagramma
     for (let g = 0; g < 3; g++) {
       const alba = new Date(j.daily.sunrise[g]), tram = new Date(j.daily.sunset[g]);
       const ore = [];
@@ -3501,7 +3511,7 @@ async function calcolaVoli() {
       const col = buone.length >= 2 ? 'verde' : limite.length >= 2 ? 'giallo' : 'rosso';
       const fin = buone.length ? buone : limite;
       const x = col !== 'rosso' && ore.length ? misureVolo(oreMiglioriVolo(ore, col), quota) : null;
-      voce.giorni.push({ g, data: alba, col, x, sv, calmo, finestra: fin.length && col !== 'rosso' ? pad(fin[0].ora) + '–' + pad(fin[fin.length - 1].ora + 1) : '' });
+      voce.giorni.push({ g, data: alba, col, x, sv, calmo, ore, finestra: fin.length && col !== 'rosso' ? pad(fin[0].ora) + '–' + pad(fin[fin.length - 1].ora + 1) : '' });
     }
   }
   return out;
@@ -3568,7 +3578,7 @@ async function vistaTranquillita(main) {
     ventoMeta: () => `≤ ${t.ventoMeta} % soglia · ${intIt(sv * t.ventoMeta / 100)} km/h`, raffiche: () => `+${t.raffiche} km/h`,
     bsPieno: () => `≥ ${t.bsPieno}`, bsMeta: () => `≥ ${t.bsMeta}`,
   };
-  main.innerHTML = `<div class="testata"><h1>Regola tranquillità</h1></div>${schedeFuori('vola')}
+  main.innerHTML = `<div class="testata"><h1>Regola tranquillità</h1></div>
     <div class="carta regola-tranq">
       <div class="cursore-riga"><div class="budget-testa"><span>Termica ideale</span><strong id="tq-v-ideale">${testi.ideale()}</strong></div>
         <div class="doppio"><input type="range" data-tq="idealeDa" min="0.3" max="3" step="0.1" value="${t.idealeDa}" aria-label="Termica ideale da">
@@ -3977,12 +3987,7 @@ function cartaBilancio(soloCalorie) {
 }
 
 
-function aggiornaBadgeFuori() {
-  const a = $('#nav a[href="#/fuori"]');
-  if (!a) return;
-  const k = daClassificare().length;
-  a.innerHTML = 'Fuori' + (k ? ` <span class="badge">${k}</span>` : '');
-}
+function aggiornaBadgeFuori() { /* v25: il numero lo mette disegnaTesta (Strumenti e Uscite) */ }
 
 // (sul server di prova, localhost, niente service worker: sennò le prove vedono i file vecchi)
 // v11.1: la versione nuova è attiva alla PRIMA apertura. Quando il service worker nuovo prende il controllo la pagina
@@ -4029,6 +4034,7 @@ pianificaSync(0);
 
 /** Voce della barra in basso per una pagina (v7): le sottopagine accendono la loro sezione. */
 function gruppoNav(nome) {
+  if (nome === 'meteo') return 'fuori';   // v25
   if (SCHEDE_FINANZE.concat(SCHEDE_FINANZE_IMP).some(s => s[0] === nome)) return 'finanze';
   if (SCHEDE_CIBO.some(s => s[0] === nome) || nome === 'dieta') return 'cibo';
   if (SCHEDE_ALL.some(s => s[0] === nome)) return 'allenamento';

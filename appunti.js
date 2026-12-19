@@ -284,7 +284,7 @@ function vistaAppunti(main, query) {
   document.body.classList.add('pagina-appunti');
   if (AP.ordine == null) AP.ordine = LS.get('apOrdine', 'modifica');
   if (query.get('nuovo')) { apNuovo(); return; }
-  if (query.get('rapido')) { history.replaceState(null, '', '#/appunti'); apriRapido(); }
+  if (query.get('rapido')) { history.replaceState(null, '', '#/appunti'); NOTA.apri(); }
   const sel = query.get('s'), aperto = query.get('a');
   if (sel) AP.sel = sel;
   AP.pannello = aperto ? 'appunto' : sel ? 'elenco' : 'sezioni';
@@ -561,7 +561,7 @@ function apTitoloAuto(d) {
 }
 
 function apPaginaNuova(id, motivo) {
-  return { v: 1, id, modificato: new Date().toISOString(), sfondo: { colore: 'scuro', motivo: motivo || 'quadretti' }, el: [], foto: {} };
+  return { v: 1, id, modificato: new Date().toISOString(), sfondo: { colore: temaScuro() ? 'scuro' : 'chiaro', motivo: motivo || 'quadretti' }, el: [], foto: {} };   // v25: segue il tema
 }
 
 /** Appunto nuovo: nella sezione che si sta guardando (o in Da sistemare) e aperto subito. */
@@ -881,6 +881,7 @@ function apChiudiEditor() {
 }
 
 function apApri(id) {
+  if (NOTA.id === id) { NOTA.chiudi().then(() => apApri(id)); return; }   // v25: la stessa nota non resta aperta in due posti
   if (AP.ed) { AP.ed.salvaSubito(); AP.ed.distruggi(); AP.ed = null; }
   AP.aperto = id;
   apSegnaAperto();
@@ -903,9 +904,10 @@ function apApri(id) {
 }
 
 /** v11.1: si sta scrivendo? (la pagina aspetta a ricaricarsi per la versione nuova) */
-function apOccupato() { return !!(AP.ed && AP.ed.inUso && AP.ed.inUso()) || !!apRapidoAperto; }
+function apOccupato() { return !!(AP.ed && AP.ed.inUso && AP.ed.inUso()) || !!apRapidoAperto || NOTA.aperta; }   // v25: + nota flottante
 /** v11.1: prima di ricaricare: salva subito l'appunto aperto e aspetta che sia scritto (la lettura segue la scrittura). */
 async function apPrimaDiRicaricare() {
+  await NOTA.salvaOra();   // v25
   if (!AP.ed) return;
   AP.ed.salvaSubito();
   if (AP.aperto) await apLeggi(AP.aperto);
