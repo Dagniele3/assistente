@@ -75,6 +75,8 @@ function dataBreve(k) {
   const d = daChiave(k);
   return d.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
 }
+/** v25.2: giorno e, se la banca la scrive, ora del pagamento di un movimento. */
+function dataOra(m) { return dataBreve(m.Data) + (m.Ora ? ', ' + esc(m.Ora) : ''); }
 /** v18: "27/11" da "2026-11-27". */
 function giornoMese(k) { const p = String(k || '').slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] : ''; }
 /** v18: "oggi alle 7:00" / "ieri alle 7:00" / "25/11 alle 7:00" da un istante ISO. */
@@ -948,7 +950,7 @@ function filtraMovimenti() {
   if (s.tipo === 'assegnare') l = l.filter(m => (m.Categoria || '').trim() === DA_ASSEGNARE);
   if (s.cats.length) l = l.filter(m => s.cats.indexOf((m.Categoria || '').trim()) >= 0);
   if (testo) l = l.filter(m => normalizza(m.Descrizione + ' ' + (m.Categoria || '')).indexOf(testo) >= 0);
-  const v = m => s.ordine === 'data' ? m.Data : n(m['Importo (uscite negative)']);
+  const v = m => s.ordine === 'data' ? m.Data.slice(0, 10) + (m.Ora || '') : n(m['Importo (uscite negative)']);
   l.sort((a, b) => (v(a) < v(b) ? -1 : v(a) > v(b) ? 1 : 0) * (s.giu ? -1 : 1));
   return l;
 }
@@ -988,7 +990,7 @@ function disegnaMovimenti(main) {
       return `<li data-id="${esc(m.ID)}" class="${s.sel[m.ID] ? 'selezionato' : ''} ${m.ID === s.id ? 'cercato' : ''}">
         <input type="checkbox" data-sel="${esc(m.ID)}" ${s.sel[m.ID] ? 'checked' : ''} aria-label="Seleziona">
         <div class="corpo"><div>${esc(m.Descrizione)}</div>
-          <div class="sotto">${dataBreve(m.Data)} · <select class="cat-riga ${(m.Categoria || '') === DA_ASSEGNARE ? 'testo-giallo' : ''}" data-cat-id="${esc(m.ID)}" aria-label="Categoria">
+          <div class="sotto">${dataOra(m)} · <select class="cat-riga ${(m.Categoria || '') === DA_ASSEGNARE ? 'testo-giallo' : ''}" data-cat-id="${esc(m.ID)}" aria-label="Categoria">
             ${(categorie.indexOf(m.Categoria) < 0 ? ['<option selected>' + esc(m.Categoria || 'senza categoria') + '</option>'] : []).join('')}
             ${categorie.map(c => `<option ${c === m.Categoria ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div></div>
         <div class="num ${imp > 0 ? 'testo-verde' : ''}">${imp > 0 ? '+' : ''}${euro.format(imp)}</div></li>`;
@@ -1502,7 +1504,7 @@ function sezioneDaAssegnare() {
   return `
     <h2 id="da-assegnare">Da assegnare (${da.length})</h2>
     <ul class="elenco carta">${da.map(m => `<li data-mov="${esc(m.ID)}">
-      <div class="corpo"><div>${esc(m.Descrizione)}</div><div class="sotto">${dataBreve(m.Data)}</div>
+      <div class="corpo"><div>${esc(m.Descrizione)}</div><div class="sotto">${dataOra(m)}</div>
         <div class="ricorda" hidden></div></div>
       <div class="num">${euro.format(n(m['Importo (uscite negative)']))}</div>
       <select data-assegna="${esc(m.ID)}" aria-label="Categoria"><option value="">Scegli…</option>${scelte.map(c => `<option>${esc(c)}</option>`).join('')}</select>
