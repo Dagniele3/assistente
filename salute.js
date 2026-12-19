@@ -2,13 +2,25 @@
 // Schede del foglio: Dolori, Esami (esami e visite, col collegamento al referto), Valori esami (analisi del sangue).
 // I referti restano file nella cartella "Salute" del Drive: qui c'è solo il collegamento. Nessuna diagnosi: in giallo solo i
 // valori fuori dal riferimento scritto sul referto. Le visite future sono anche Scadenze (stesso ID con davanti "VIS-").
-/* global $, $$, esc, n, righe, salva, elimina, nuovoId, oggiK, spostaGiorni, giorniTra, testoGiorni, dataBreve, daChiave, calcPeso, num1, toast, api, applicaLocale, persisti, script25, tessera, tesseraN, dati, oreMinuti, graficoPeso, calcScadenze, normalizza */
+/* global OMINO3D, $, $$, esc, n, righe, salva, elimina, nuovoId, oggiK, spostaGiorni, giorniTra, testoGiorni, dataBreve, daChiave, calcPeso, num1, toast, api, applicaLocale, persisti, script25, tessera, tesseraN, dati, oreMinuti, graficoPeso, calcScadenze, normalizza */
 'use strict';
 
 const ZONE_CORPO = { generale: 'Generale · sangue', testa: 'Testa', occhi: 'Occhi', denti: 'Denti', collo: 'Collo', spalla_dx: 'Spalla destra', spalla_sx: 'Spalla sinistra', petto: 'Petto e cuore', addome: 'Addome', bacino: 'Bacino e anche',
   braccio_dx: 'Braccio destro', braccio_sx: 'Braccio sinistro', coscia_dx: 'Coscia destra', coscia_sx: 'Coscia sinistra', ginocchio_dx: 'Ginocchio destro', ginocchio_sx: 'Ginocchio sinistro', gamba_dx: 'Gamba e piede destro', gamba_sx: 'Gamba e piede sinistro',
-  dorso: 'Schiena alta', lombare: 'Zona lombare', glutei: 'Glutei' };
-const stSalute = { zona: '', dietro: false, modulo: '', voto: 4, filtro: 'tutto', modifica: '', valori: 0 };
+  dorso: 'Schiena alta', lombare: 'Zona lombare', glutei: 'Glutei',
+  cervello: 'Cervello', tiroide: 'Tiroide', polmoni: 'Polmoni', cuore: 'Cuore e circolazione', fegato: 'Fegato', stomaco: 'Stomaco', milza: 'Milza', pancreas: 'Pancreas', reni: 'Reni', intestino: 'Intestino', vescica: 'Vescica e vie urinarie' };
+/** v25.1: organi e nomi dei valori del sangue che li riguardano di solito. Serve solo a raggrupparli: nessuna diagnosi. */
+const ORGANI_CORPO = {
+  cervello: null, tiroide: /\b(tsh|f?t3|f?t4|tireotropina|tiroxina|tireoglobulina|anti ?-?tpo|calcitonina)\b/, polmoni: null,
+  cuore: /\b(colesterolo|hdl|ldl|trigliceridi|troponina|(nt ?-?pro ?-?)?bnp|omocisteina|lipoproteina|apolipoproteina)\b/,
+  fegato: /\b(alt|ast|gpt|got|sgpt|sgot|alat|asat|ggt|gamma ?-?gt|transaminas[ei]|gamma ?-?glutamil\w*|bilirubina|fosfatasi alcalina|alp|albumina|colinesterasi)\b/,
+  stomaco: /\b(gastrina|pepsinogeno|helicobacter)\b/, milza: null,
+  pancreas: /\b(glicemia|glucosio|insulina|hba1c|glicata|glicosilata|amilasi|lipasi|c ?-?peptide)\b/,
+  reni: /\b(creatinina|azotemia|urea|egfr|gfr|filtrato|uricemia|acido urico|cistatina|microalbuminuria)\b/,
+  intestino: /\b(calprotectina|transglutaminasi|sangue occulto)\b/, vescica: /\b(psa|urinocoltura)\b/ };
+const eOrgano = k => k in ORGANI_CORPO;
+const NOMI_VALORI = ['ALT (GPT)', 'AST (GOT)', 'GGT', 'Bilirubina totale', 'Fosfatasi alcalina', 'Albumina', 'Creatinina', 'Azotemia', 'eGFR', 'Acido urico', 'Glicemia', 'Emoglobina glicata', 'Colesterolo totale', 'HDL', 'LDL', 'Trigliceridi', 'TSH', 'FT3', 'FT4', 'Amilasi', 'Lipasi', 'Emoglobina', 'Globuli bianchi', 'Globuli rossi', 'Piastrine', 'Ferritina', 'Ferro', 'Vitamina D', 'Vitamina B12', 'Proteina C reattiva', 'VES'];
+const stSalute = { organi: false, zona: '', dietro: false, modulo: '', voto: 4, filtro: 'tutto', modifica: '', valori: 0 };
 const zonaDi = r => { const z = normalizza(r.Zona); return Object.keys(ZONE_CORPO).find(k => k === String(r.Zona) || normalizza(ZONE_CORPO[k]) === z) || 'generale'; };
 const perData = (a, b) => String(b.Data).localeCompare(String(a.Data));
 const eVisita = e => normalizza(e.Tipo) === 'visita';
@@ -18,10 +30,19 @@ const avvisoScript = () => script25() ? '' : '<div class="t" style="margin-botto
 
 // ───────────────────────── Figura ─────────────────────────
 
-function corpoSvg() {
-  const st = stSalute, mese = spostaGiorni(oggiK(), -30), dol = {}, ha = {};
+/** Parti da colorare: rosso = dolore nell'ultimo mese, blu = esami o visite. */
+function segniCorpo() {
+  const mese = spostaGiorni(oggiK(), -30), dol = {}, ha = {};
   dolori().forEach(d => { if (d.Data >= mese) dol[zonaDi(d)] = 1; });
   esamiSal().forEach(e => { ha[zonaDi(e)] = 1; });
+  const giallo = {};   // organi con l'ultimo valore fuori dal riferimento del referto
+  Object.keys(ORGANI_CORPO).forEach(k => valoriPerNome(k).forEach(v => { ha[k] = 1; if (fuoriRif(v[0])) giallo[k] = 1; }));
+  return { dol, ha, giallo };
+}
+
+/** Figura piatta: solo dove la 3D (corpo3d.js) non può funzionare. */
+function corpoSvg() {
+  const st = stSalute, { dol, ha } = segniCorpo();
   const A = st.dietro ? 'sx' : 'dx', B = st.dietro ? 'dx' : 'sx';   // di fronte la destra della persona sta a sinistra
   const z = (k, forma) => `<g data-z="${k}" class="zona ${st.zona === k ? 'sel' : ''} ${dol[k] ? 'dol' : ha[k] ? 'ha' : ''}" role="button" aria-label="${ZONE_CORPO[k]}"><title>${ZONE_CORPO[k]}</title>${forma}</g>`;
   const r = (x, y, w, h, q) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${q}"/>`, e = (x, y, a, b) => `<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}"/>`;
@@ -40,16 +61,28 @@ function vistaSalute(main) {
   const v = prossimeVisite(), f = dati.fisico || {}, p = f.prontezza || {};
   const ora = x => oreMinuti(x);
   main.innerHTML = `${avvisoScript()}<div class="g gsal">
-    ${tessera('Tocca una parte', `<div style="text-align:center"><div class="seg"><button type="button" data-lato="" class="${st.dietro ? '' : 'attiva'}">Davanti</button><button type="button" data-lato="1" class="${st.dietro ? 'attiva' : ''}">Dietro</button></div></div>${corpoSvg()}
-      <div class="chips" style="justify-content:center">${['generale', 'occhi', 'denti'].map(z => `<button type="button" class="chip ${st.zona === z ? 'attivo' : ''}" data-z="${z}">${ZONE_CORPO[z]}</button>`).join('')}</div>
-      <div class="sub" style="text-align:center;margin-top:7px"><i class="puntino" style="background:var(--rosso)"></i>dolore nell'ultimo mese &nbsp; <i class="puntino" style="background:var(--blu)"></i>esami o visite</div>`, { a: 'corpo' })}
+    ${tessera('Tocca una parte', `<div class="sal-viste"><div class="seg"><button type="button" data-organi="" class="${st.organi ? '' : 'attiva'}">Corpo</button><button type="button" data-organi="1" class="${st.organi ? 'attiva' : ''}">Organi</button></div></div><div id="sal-figura"></div>
+      <div class="sub" id="sal-gira" style="text-align:center;margin:-2px 0 8px">↔ trascina per girarlo</div>
+      <div class="chips" style="justify-content:center">${(st.organi ? ['generale'].concat(Object.keys(ORGANI_CORPO)) : ['generale', 'occhi', 'denti']).map(z => `<button type="button" class="chip ${st.zona === z ? 'attivo' : ''}" data-z="${z}">${z === 'cuore' ? 'Cuore' : z === 'vescica' ? 'Vescica' : ZONE_CORPO[z]}</button>`).join('')}</div>
+      <div class="sub" style="text-align:center;margin-top:7px"><i class="puntino" style="background:var(--rosso)"></i>dolore nell'ultimo mese &nbsp; <i class="puntino" style="background:var(--blu)"></i>esami o visite${st.organi ? '<br><i class="puntino" style="background:#f0b429"></i>ultimo valore fuori dal riferimento' : ''}</div>`, { a: 'corpo' })}
     ${pannelloZona()}
     <div class="col">
       ${tessera('Peso · ultimi 12 mesi', `<div class="n m">${peso.ultimo ? num1.format(peso.ultimo.kg) + ' kg' : '—'} <small>${delta == null ? '' : (delta > 0 ? '+' : delta < 0 ? '−' : '') + num1.format(Math.abs(delta)) + ' kg dal ' + salDataAnno(anno[0].data)}</small></div><div class="grafico">${graficoPeso(mediaSettimane(anno), 365)}</div><div class="sub"><a href="#/peso">Pesata e andamento ›</a></div>`, { a: 'corpo', info: 'Un punto per settimana: la media delle pesate di quei giorni.' })}
       ${tessera('Prossime visite', `<ul class="el">${v.slice(0, 5).map(x => `<li><b>${esc(x.titolo)}</b><span class="sp"></span><span class="sub">${testoGiorni(x.giorni)}</span></li>`).join('') || '<li class="sub">Nessuna visita in programma</li>'}</ul>`, { a: 'corpo', vai: '#/esami', dx: 'Esami e visite ›' })}
       ${tessera('Sonno e cuore', `<div class="kv"><span>Sonno</span><b>${p.sonno ? ora(p.sonno) : '—'}</b><span>Battito a riposo</span><b>${p.fc || '—'}</b><span>HRV</span><b>${p.hrv ? Math.round(p.hrv) + ' ms' : '—'}</b></div>`, { a: 'corpo', vai: '#/sonno', dx: 'apri ›' })}</div></div>`;
-  $$('[data-lato]', main).forEach(b => { b.onclick = () => { st.dietro = !!b.dataset.lato; ridisegna(); }; });
-  $$('[data-z]', main).forEach(b => { b.onclick = () => { st.zona = b.dataset.z; st.modulo = ''; ridisegna(); if (innerWidth < 900) $('#sal-zona', main).scrollIntoView({ block: 'start' }); }; });
+  const scegli = z => { st.zona = z; st.modulo = ''; ridisegna(); if (innerWidth < 900) $('#sal-zona', main).scrollIntoView({ block: 'start' }); };
+  OMINO3D.nomi = ZONE_CORPO;
+  const piatta = () => {   // senza 3D: figura piatta; gli organi si scelgono dai bottoni
+    $('#sal-figura', main).innerHTML = st.organi ? '<p class="sub" style="text-align:center">Qui la figura 3D non è disponibile: scegli l\'organo dai bottoni.</p>'
+      : `<div class="sal-viste" style="margin-top:6px"><div class="seg"><button type="button" data-lato="" class="${st.dietro ? '' : 'attiva'}">Davanti</button><button type="button" data-lato="1" class="${st.dietro ? 'attiva' : ''}">Dietro</button></div></div>` + corpoSvg();
+    $$('[data-lato]', main).forEach(b => { b.onclick = () => { st.dietro = !!b.dataset.lato; ridisegna(); }; });
+    $$('#sal-figura [data-z]', main).forEach(b => { b.onclick = () => scegli(b.dataset.z); });
+    $('#sal-gira', main).hidden = true;
+  };
+  const in3d = OMINO3D.monta($('#sal-figura', main), { organi: st.organi, colori: segniCorpo(), scelta: st.zona, scegli, manca: piatta });
+  $$('[data-organi]', main).forEach(b => { b.onclick = () => { const o = !!b.dataset.organi; if (o === st.organi) return; st.organi = o; if (st.zona !== 'generale') { st.zona = ''; st.modulo = ''; } ridisegna(); }; });
+  $$('[data-z]', main).forEach(b => { b.onclick = () => scegli(b.dataset.z); });
+  if (!in3d) piatta();
   collegaZona(main, ridisegna);
 }
 
@@ -84,12 +117,12 @@ function pannelloZona() {
   if (st.modulo === 'dolore') h += `<form class="pannello" id="f-dolore"><b>Quanto fa male?</b><div class="scala-dolore">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(x => `<button type="button" data-v="${x}" class="${x === st.voto ? 'attivo' : ''}">${x}</button>`).join('')}</div>
       <div class="riga-str"><input type="date" name="data" value="${oggiK()}" max="${oggiK()}" required><input name="nota" placeholder="nota facoltativa" style="flex:1;min-width:140px"></div><button class="primario" type="submit">Salva</button> <button type="button" data-annulla>Annulla</button></form>`;
   if (st.modulo === 'esame') h += moduloEsame(k);
-  if (!D.length && !E.length && !V.length && !st.modulo) h += '<p class="sub">Niente di segnato qui.</p>';
+  if (!D.length && !E.length && !V.length && !st.modulo && !(eOrgano(k) && valoriPerNome(k).length)) h += '<p class="sub">Niente di segnato qui.</p>';
   if (D.length) h += `<div class="gruppo">Dolori e fastidi</div><ul class="el">${D.slice(0, 12).map(d => `<li><span class="sub" style="width:62px">${salDataAnno(d.Data)}</span><span class="tag ${n(d['Intensità']) >= 4 ? 'r' : 'g'}">${n(d['Intensità'])}/10</span><span style="flex:1">${esc(d.Nota || '')}</span><button type="button" class="piccolo-b" data-togli-dolore="${esc(d.ID)}" title="Togli" aria-label="Togli">✕</button></li>`).join('')}</ul>`;
   if (E.length) h += `<div class="gruppo">Analisi ed esami</div><ul class="el">${E.map(e => rigaEsame(e)).join('')}</ul>`;
-  if (k === 'generale') h += tabellaSangue();
+  if (k === 'generale') h += tabellaSangue(); else if (eOrgano(k)) h += tabellaSangue(k);
   if (V.length) h += `<div class="gruppo">Visite</div><ul class="el">${V.map(e => rigaEsame(e)).join('')}</ul>`;
-  return tessera(ZONE_CORPO[k], h, { a: 'corpo', info: 'Il dolore si segna con un numero da 1 a 10 e resta nello storico. Le visite future finiscono anche nelle Scadenze. I referti restano file nella cartella Salute del Drive: qui c\'è solo il collegamento. In giallo i valori fuori dal riferimento scritto sul referto: nessuna diagnosi.' }).replace('class="t', 'id="sal-zona" class="t');
+  return tessera(ZONE_CORPO[k], h, { a: 'corpo', info: 'Il dolore si segna con un numero da 1 a 10 e resta nello storico. Le visite future finiscono anche nelle Scadenze. I referti restano file nella cartella Salute del Drive: qui c\'è solo il collegamento. In giallo i valori fuori dal riferimento scritto sul referto: nessuna diagnosi.' + (eOrgano(k) ? ' I valori del sangue arrivano qui da soli in base al nome (per esempio ALT e GGT nel fegato), oppure perché l\'analisi è stata segnata su questo organo.' : '') }).replace('class="t', 'id="sal-zona" class="t');
 }
 
 function collegaZona(main, ridisegna) {
@@ -116,28 +149,34 @@ const rifTesto = v => { const a = numeroO(v.Min), b = numeroO(v.Max), u = v['Uni
 const salDataAnno = k => dataBreve(k) + (String(k).slice(0, 4) === oggiK().slice(0, 4) ? '' : ' ' + String(k).slice(0, 4));
 const numIt = x => x == null ? '—' : Number(x).toLocaleString('it-IT', { maximumFractionDigits: 3 });
 
+/** Valori del sangue per nome, dal più recente. Con un organo: quelli che lo riguardano per nome o perché l'analisi è segnata lì. */
+function valoriPerNome(organo) {
+  const per = {}, suoi = {}, re = organo && ORGANI_CORPO[organo];
+  if (organo) righe('Esami').forEach(e => { if (zonaDi(e) === organo) suoi[e.ID] = 1; });
+  righe('Valori esami').filter(v => v.Data && v.Nome).sort(perData).forEach(v => { const x = normalizza(v.Nome); (per[x] = per[x] || []).push(v); });
+  return Object.keys(per).sort().filter(x => !organo || (re && re.test(x)) || per[x].some(v => suoi[v.Esame])).map(x => per[x]);
+}
+
 /** Analisi del sangue: ultimo valore, riferimento, valore precedente. */
-function tabellaSangue() {
-  const per = {};
-  righe('Valori esami').filter(v => v.Data && v.Nome).sort(perData).forEach(v => { (per[normalizza(v.Nome)] = per[normalizza(v.Nome)] || []).push(v); });
-  const k = Object.keys(per).sort();
-  if (!k.length) return '';
-  return `<div class="gruppo">Valori del sangue</div><div class="tabella-scorre"><table><tr><th>Valore</th><th>Ultimo</th><th>Riferimento</th><th>Prima</th></tr>${k.map(x => { const a = per[x][0], b = per[x][1];
+function tabellaSangue(organo) {
+  const per = valoriPerNome(organo);
+  if (!per.length) return '';
+  return `<div class="gruppo">Valori del sangue</div><div class="tabella-scorre"><table><tr><th>Valore</th><th>Ultimo</th><th>Riferimento</th><th>Prima</th></tr>${per.map(x => { const a = x[0], b = x[1];
     return `<tr><td>${esc(a.Nome)}</td><td><b class="${fuoriRif(a) ? 'testo-giallo' : ''}">${numIt(numeroO(a.Risultato))}</b> <span class="sub">${salDataAnno(a.Data)}</span></td><td class="sub">${esc(rifTesto(a))}</td><td class="sub">${b ? numIt(numeroO(b.Risultato)) + ' · ' + salDataAnno(b.Data) : '—'}</td></tr>`; }).join('')}</table></div>`;
 }
 
 function moduloEsame(zona) {
   const st = stSalute, e = st.modifica ? righe('Esami').find(x => x.ID === st.modifica) : null, v = e ? valoriDi(e.ID) : [], z = e ? zonaDi(e) : zona || 'generale';
-  const riga = x => `<div class="valori-esame" data-vid="${esc((x && x.ID) || '')}"><input data-k="Nome" placeholder="es. Ferritina" aria-label="Valore" value="${esc(x ? x.Nome : '')}"><input data-k="Risultato" inputmode="decimal" placeholder="risultato" aria-label="Risultato" value="${esc(x ? x.Risultato : '')}"><input data-k="Unità" placeholder="unità" aria-label="Unità" value="${esc(x ? x['Unità'] : '')}">
+  const riga = x => `<div class="valori-esame" data-vid="${esc((x && x.ID) || '')}"><input data-k="Nome" list="sal-nomi" placeholder="es. Ferritina" aria-label="Valore" value="${esc(x ? x.Nome : '')}"><input data-k="Risultato" inputmode="decimal" placeholder="risultato" aria-label="Risultato" value="${esc(x ? x.Risultato : '')}"><input data-k="Unità" placeholder="unità" aria-label="Unità" value="${esc(x ? x['Unità'] : '')}">
     <input data-k="Min" class="facolt" inputmode="decimal" placeholder="da" aria-label="Riferimento da" value="${esc(x ? x.Min : '')}"><input data-k="Max" class="facolt" inputmode="decimal" placeholder="a" aria-label="Riferimento a" value="${esc(x ? x.Max : '')}"><button type="button" data-togli-valore title="Togli" aria-label="Togli">✕</button></div>`;
   moduloEsame.riga = riga;
   return `<form class="pannello" id="f-esame"><b>${e ? 'Modifica' : 'Esame o visita'}</b>
     <div class="riga-str" style="margin-top:8px"><label class="campo">Tipo<select name="tipo">${['Esame', 'Analisi del sangue', 'Visita'].map(t => `<option ${e && e.Tipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="campo">Data<input type="date" name="data" value="${e ? esc(e.Data) : oggiK()}" required></label>
-      <label class="campo">Parte<select name="zona">${Object.keys(ZONE_CORPO).map(k => `<option value="${k}" ${k === z ? 'selected' : ''}>${ZONE_CORPO[k]}</option>`).join('')}</select></label></div>
+      <label class="campo">Parte<select name="zona">${[['Corpo', k => !eOrgano(k)], ['Organi', eOrgano]].map(g => `<optgroup label="${g[0]}">${Object.keys(ZONE_CORPO).filter(g[1]).map(k => `<option value="${k}" ${k === z ? 'selected' : ''}>${ZONE_CORPO[k]}</option>`).join('')}</optgroup>`).join('')}</select></label></div>
     <label class="campo">Cosa<input name="titolo" required maxlength="80" value="${esc(e ? e.Titolo : '')}" placeholder="es. Ecografia, Visita oculistica"></label>
     <label class="campo" style="margin-top:8px">Esito o nota<input name="esito" value="${esc(e ? e.Esito : '')}" placeholder="facoltativo"></label>
-    <div id="sal-valori" ${e && e.Tipo === 'Analisi del sangue' ? '' : 'hidden'}><div class="gruppo">Valori</div><div id="sal-righe">${(v.length ? v : [null]).map(riga).join('')}</div><button type="button" class="piccolo-b" id="sal-piu">＋ un altro valore</button></div>
+    <div id="sal-valori" ${e && e.Tipo === 'Analisi del sangue' ? '' : 'hidden'}><div class="gruppo">Valori</div><datalist id="sal-nomi">${NOMI_VALORI.map(x => `<option value="${x}">`).join('')}</datalist><div id="sal-righe">${(v.length ? v : [null]).map(riga).join('')}</div><button type="button" class="piccolo-b" id="sal-piu">＋ un altro valore</button></div>
     <div class="riga-str" style="margin:12px 0 0"><button class="primario" type="submit">Salva</button><button type="button" data-annulla>Annulla</button>${e ? '<span class="sp"></span><button type="button" class="testo-rosso" id="sal-elimina">Elimina</button>' : ''}</div></form>`;
 }
 
@@ -147,7 +186,7 @@ function collegaEsame(main, ridisegna) {
   const box = $('#sal-righe', f), vecchi = st.modifica ? valoriDi(st.modifica).map(v => v.ID) : [];
   const collega = () => $$('[data-togli-valore]', box).forEach(b => { b.onclick = () => b.parentElement.remove(); });
   collega();
-  f.tipo.onchange = () => { $('#sal-valori', f).hidden = f.tipo.value !== 'Analisi del sangue'; if (f.tipo.value === 'Analisi del sangue') { f.zona.value = 'generale'; if (!f.titolo.value) f.titolo.value = 'Esami del sangue'; } };
+  f.tipo.onchange = () => { $('#sal-valori', f).hidden = f.tipo.value !== 'Analisi del sangue'; if (f.tipo.value === 'Analisi del sangue') { if (!eOrgano(f.zona.value)) f.zona.value = 'generale'; if (!f.titolo.value) f.titolo.value = 'Esami del sangue'; } };
   $('#sal-piu', f).onclick = () => { box.insertAdjacentHTML('beforeend', moduloEsame.riga(null)); collega(); $$('[data-k="Nome"]', box).pop().focus(); };
   f.onsubmit = e => {
     e.preventDefault();

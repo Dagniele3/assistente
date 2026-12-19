@@ -25,8 +25,8 @@ function areeWeb() {
       { nome: 'Cibo', pag: [['cibo', 'Oggi'], ['settimana', 'Settimana'], ['peso', 'Peso'], ['piano', 'Piani'], ['alimenti', 'Alimenti']], reg: [['obiettivi', 'Obiettivi']] }] },
     { k: 'vita', nome: 'Vita', voci: [{ nome: '', pag: [['scadenze', 'Scadenze'], ['spesa', 'Liste'], ['appunti', 'Appunti']] }] },
     { k: 'strum', nome: 'Strumenti', voci: [
-      { nome: 'Meteo', pag: [['meteo', 'Previsioni'], ['vola', 'Volo'], ['fuori', 'Uscite']], reg: [['tranquillita', 'Tranquillità']] },
-      { nome: 'Impostazioni', pag: [['impostazioni', 'Stato']] }] },
+      { nome: 'Meteo', pag: [['meteo', 'Previsioni'], ['vola', 'Volo'], ['fuori', 'Uscite']], reg: [['tranquillita', 'Tranquillità']] }] },
+    { k: 'imp', nome: 'Impostazioni', fuoriBarra: true, voci: [{ nome: '', pag: [['impostazioni', 'Stato']] }] },   // v25.1: in fondo alla barra (telefono: ⚙ in alto)
   ];
 }
 /** Pagine senza pillola propria: accendono quella da cui si aprono. */
@@ -40,7 +40,7 @@ function disegnaTesta(p) {
   let A = aree[0], V = A.voci[0];
   aree.forEach(a => a.voci.forEach(v => { if (v.pag.concat(v.reg || []).some(x => x[0] === nome)) { A = a; V = v; } }));
   document.documentElement.dataset.area = A.k;
-  if (A.k !== 'home' && (ultimaPagina[A.k] !== nome || ultimaPagina[A.k + '/' + V.nome] !== nome)) {
+  if (A.k !== 'home' && A.k !== 'imp' && (ultimaPagina[A.k] !== nome || ultimaPagina[A.k + '/' + V.nome] !== nome)) {
     ultimaPagina[A.k] = ultimaPagina[A.k + '/' + V.nome] = nome;
     LS.set('ultimaPagina', ultimaPagina);
   }
@@ -49,13 +49,13 @@ function disegnaTesta(p) {
   const badge = daFare ? `<span class="badge">${daFare}</span>` : '';
   const configurata = !!(config.url && config.token);
 
-  $('#nav').innerHTML = aree.map(a => {
-    const dove = a.k === 'home' ? '' : a === A ? a.voci[0].pag[0][0] : ultimaPagina[a.k] || a.voci[0].pag[0][0];   // area già aperta: torna alla prima pagina
+  $('#nav').innerHTML = aree.filter(a => !a.fuoriBarra).map(a => {
+    const dove = a.k === 'home' ? '' : a === A ? a.voci[0].pag[0][0] : a.voci.some(v => v.pag.concat(v.reg || []).some(x => x[0] === ultimaPagina[a.k])) ? ultimaPagina[a.k] : a.voci[0].pag[0][0];   // area già aperta: torna alla prima pagina
     return `<a href="#/${dove}" class="a-${a.k} ${a === A ? 'attiva' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${ICONE_AREE[a.k]}</svg>${a.nome}${a.k === 'strum' ? badge : ''}</a>`;
   }).join('') + `<button type="button" class="solo-rail nota-rail" id="rail-nota"><b>✎</b>Nota</button>
-    <button type="button" class="solo-rail" id="rail-tema" title="Chiaro / scuro"><b>◐</b>Tema</button>`;
+    <a href="#/impostazioni" class="solo-rail a-imp ${A.k === 'imp' ? 'attiva' : ''}" title="Impostazioni e stato"><b>⚙\uFE0E</b>Impostazioni</a>`;
   $('#rail-nota').onclick = () => NOTA.apri();
-  $('#rail-tema').onclick = () => { cambiaTema(); };
+  $('#testa-imp').classList.toggle('attiva', A.k === 'imp');
   $('#testa-nota').onclick = () => NOTA.apri();
 
   const testa = $('#testa'), conVoci = A.voci.length > 1;
@@ -63,7 +63,6 @@ function disegnaTesta(p) {
   $('#nav').hidden = !configurata;
   testa.classList.toggle('senza-voci', !conVoci);
   testa.classList.toggle('tre-voci', A.voci.length > 2);
-  testa.classList.toggle('due-righe', V.pag.length > 6);
   $('#area-t').textContent = A.nome;
   $('#voci').innerHTML = conVoci ? A.voci.map(v => `<a href="#/${v === V ? v.pag[0][0] : ultimaPagina[A.k + '/' + v.nome] || v.pag[0][0]}" class="${v === V ? 'attiva' : ''}">${v.nome}</a>`).join('') : '';
   const pill = (x, reg) => `<a href="#/${x[0]}" class="${reg ? 'reg' : ''} ${x[0] === nome ? 'attiva' : ''}">${esc(x[1])}${x[0] === 'fuori' ? badge : ''}</a>`;
@@ -144,7 +143,7 @@ function tessera(titolo, corpo, o) {
 }
 const tesseraN = (titolo, numero, sotto, o) => tessera(titolo, `<div class="n ${o && o.m ? 'm' : ''}">${numero}</div><div class="sub">${sotto || ''}</div>`, o);
 
-// ───────────────────────── Strumenti › Impostazioni e stato ─────────────────────────
+// ───────────────────────── Impostazioni e stato ─────────────────────────
 
 /** Ultimo contatto dei dispositivi, ricavato dai dati che già arrivano (niente schede nuove nel foglio). */
 function ultimiContatti() {
