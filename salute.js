@@ -6,9 +6,10 @@
 'use strict';
 
 const ZONE_CORPO = { generale: 'Generale · sangue', testa: 'Testa', occhi: 'Occhi', naso: 'Naso', orecchie: 'Orecchie', denti: 'Bocca e denti', collo: 'Collo', spalla_dx: 'Spalla destra', spalla_sx: 'Spalla sinistra', petto: 'Petto e cuore', addome: 'Addome', bacino: 'Bacino e anche',
-  braccio_dx: 'Braccio destro', braccio_sx: 'Braccio sinistro', coscia_dx: 'Coscia destra', coscia_sx: 'Coscia sinistra', ginocchio_dx: 'Ginocchio destro', ginocchio_sx: 'Ginocchio sinistro', gamba_dx: 'Gamba e piede destro', gamba_sx: 'Gamba e piede sinistro',
+  braccio_dx: 'Braccio destro', braccio_sx: 'Braccio sinistro', avambraccio_dx: 'Avambraccio destro', avambraccio_sx: 'Avambraccio sinistro', mano_dx: 'Mano destra', mano_sx: 'Mano sinistra', coscia_dx: 'Coscia destra', coscia_sx: 'Coscia sinistra', ginocchio_dx: 'Ginocchio destro', ginocchio_sx: 'Ginocchio sinistro', gamba_dx: 'Avangamba destra', gamba_sx: 'Avangamba sinistra', piede_dx: 'Piede destro', piede_sx: 'Piede sinistro',
   dorso: 'Schiena alta', lombare: 'Zona lombare', glutei: 'Glutei',
   cervello: 'Cervello', tiroide: 'Tiroide', polmoni: 'Polmoni', cuore: 'Cuore e circolazione', fegato: 'Fegato', stomaco: 'Stomaco', milza: 'Milza', pancreas: 'Pancreas', reni: 'Reni', intestino: 'Intestino', vescica: 'Vescica e vie urinarie', genitali: 'Pene e testicoli' };
+const ZONE_PRIMA = { 'gamba e piede destro': 'gamba_dx', 'gamba e piede sinistro': 'gamba_sx' };   // nomi fino alla v26: le righe vecchie restano all'avangamba
 const PARTI_VISO = ['occhi', 'naso', 'orecchie', 'denti'];   // v25.3: vista Viso
 /** v25.1: organi e nomi dei valori del sangue che li riguardano di solito. Serve solo a raggrupparli: nessuna diagnosi. */
 const ORGANI_CORPO = {
@@ -22,7 +23,7 @@ const ORGANI_CORPO = {
 const eOrgano = k => k in ORGANI_CORPO, eViso = k => PARTI_VISO.includes(k);
 const NOMI_VALORI = ['ALT (GPT)', 'AST (GOT)', 'GGT', 'Bilirubina totale', 'Fosfatasi alcalina', 'Albumina', 'Creatinina', 'Azotemia', 'eGFR', 'Acido urico', 'Glicemia', 'Emoglobina glicata', 'Colesterolo totale', 'HDL', 'LDL', 'Trigliceridi', 'TSH', 'FT3', 'FT4', 'Amilasi', 'Lipasi', 'Emoglobina', 'Globuli bianchi', 'Globuli rossi', 'Piastrine', 'Ferritina', 'Ferro', 'Vitamina D', 'Vitamina B12', 'Proteina C reattiva', 'VES'];
 const stSalute = { vista: '', zona: '', dietro: false, modulo: '', voto: 4, filtro: 'tutto', modifica: '', valori: 0 };
-const zonaDi = r => { const z = normalizza(r.Zona); return Object.keys(ZONE_CORPO).find(k => k === String(r.Zona) || k === z || normalizza(ZONE_CORPO[k]) === z) || 'generale'; };
+const zonaDi = r => { const z = normalizza(r.Zona); return Object.keys(ZONE_CORPO).find(k => k === String(r.Zona) || k === z || normalizza(ZONE_CORPO[k]) === z) || ZONE_PRIMA[z] || 'generale'; };
 const perData = (a, b) => String(b.Data).localeCompare(String(a.Data));
 const eVisita = e => normalizza(e.Tipo) === 'visita';
 const dolori = () => righe('Dolori').filter(r => r.Data).sort(perData);
@@ -49,11 +50,11 @@ function corpoSvg() {
   const r = (x, y, w, h, q) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${q}"/>`, e = (x, y, a, b) => `<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}"/>`;
   return `<svg class="omino" viewBox="20 6 160 416">
     ${z('testa', e(100, 34, 21, 25))}${z('collo', r(90, 60, 20, 15, 6))}
-    ${z('braccio_' + A, r(37, 100, 21, 62, 10) + r(32, 164, 18, 58, 9) + e(39, 233, 9, 12))}${z('braccio_' + B, r(142, 100, 21, 62, 10) + r(150, 164, 18, 58, 9) + e(161, 233, 9, 12))}
+    ${z('braccio_' + A, r(37, 100, 21, 62, 10))}${z('braccio_' + B, r(142, 100, 21, 62, 10))}${z('avambraccio_' + A, r(32, 164, 18, 56, 9))}${z('avambraccio_' + B, r(150, 164, 18, 56, 9))}${z('mano_' + A, e(39, 234, 10, 13))}${z('mano_' + B, e(161, 234, 10, 13))}
     ${z('spalla_' + A, e(55, 90, 17, 14))}${z('spalla_' + B, e(145, 90, 17, 14))}
     ${z(st.dietro ? 'dorso' : 'petto', r(70, 78, 60, 56, 14))}${z(st.dietro ? 'lombare' : 'addome', r(72, 136, 56, 48, 11))}${z(st.dietro ? 'glutei' : 'bacino', r(68, 186, 64, 32, 13))}
     ${z('coscia_' + A, r(68, 220, 29, 74, 13))}${z('coscia_' + B, r(103, 220, 29, 74, 13))}${z('ginocchio_' + A, e(82, 308, 14, 13))}${z('ginocchio_' + B, e(118, 308, 14, 13))}
-    ${z('gamba_' + A, r(70, 322, 24, 64, 11) + e(80, 400, 15, 10))}${z('gamba_' + B, r(106, 322, 24, 64, 11) + e(120, 400, 15, 10))}</svg>`;
+    ${z('gamba_' + A, r(70, 322, 24, 64, 11))}${z('gamba_' + B, r(106, 322, 24, 64, 11))}${z('piede_' + A, e(80, 400, 15, 10))}${z('piede_' + B, e(120, 400, 15, 10))}</svg>`;
 }
 
 function vistaSalute(main) {

@@ -6,7 +6,8 @@
 
 var OMINO3D = (function () {
   const PARTI = ['generale', 'testa', 'occhi', 'denti', 'collo', 'spalla_dx', 'spalla_sx', 'petto', 'addome', 'bacino', 'braccio_dx', 'braccio_sx', 'coscia_dx', 'coscia_sx', 'ginocchio_dx', 'ginocchio_sx', 'gamba_dx', 'gamba_sx', 'dorso', 'lombare', 'glutei',
-    'cervello', 'tiroide', 'polmoni', 'cuore', 'fegato', 'stomaco', 'milza', 'pancreas', 'reni', 'intestino', 'vescica', 'genitali', 'naso', 'orecchie', 'gengive', 'lingua'];   // al massimo 64 (tavolozza)
+    'cervello', 'tiroide', 'polmoni', 'cuore', 'fegato', 'stomaco', 'milza', 'pancreas', 'reni', 'intestino', 'vescica', 'genitali', 'naso', 'orecchie', 'gengive', 'lingua',
+    'avambraccio_dx', 'avambraccio_sx', 'mano_dx', 'mano_sx', 'piede_dx', 'piede_sx'];   // al massimo 64 (tavolozza)
   const TINTE = { cervello: [226, 190, 186], tiroide: [214, 160, 140], polmoni: [222, 184, 180], cuore: [196, 138, 130], fegato: [172, 126, 112], stomaco: [222, 182, 150], milza: [164, 124, 136], pancreas: [224, 196, 140], reni: [178, 132, 116], intestino: [226, 192, 168], vescica: [214, 200, 156], genitali: [214, 168, 152] };
   // Le parti sono scritte punto per punto nei dati (strumenti/crea-corpo3d.js): quello che si vede colorato è quello che si tocca.
   const ZONE_VISO = ['testa', 'occhi', 'naso', 'orecchie', 'denti', 'collo'].map(k => PARTI.indexOf(k)), NEL_VISO = { occhi: 1, denti: 1, naso: 1, orecchie: 1 };
