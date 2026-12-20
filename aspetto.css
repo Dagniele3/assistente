@@ -242,3 +242,42 @@ body.tastiera-su .nota.foglio { height: 100% !important; border-radius: 0; }
 .gsal .grafico svg { height: 150px; }
 .nota [hidden] { display: none !important; }
 .ed-guscio-testo.attivo .ed-testo { background: color-mix(in srgb, var(--accento) 10%, transparent); }
+
+/* ───── v26: Documenti ───── */
+.doc-pagina { border-radius: 13px; } .doc-pagina.sopra { outline: 2px dashed var(--accento); outline-offset: 6px; }
+.doc-testa input { flex: 1 1 200px; max-width: 420px; min-width: 0; }
+.doc-cat { margin-bottom: 10px; } .doc-vuoto { text-align: center; padding: 18px 14px; }
+.doc-el li { gap: 4px; padding: 0; }
+.doc-apri { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; border: 0; background: none; border-radius: 8px; text-align: left; padding: 7px 4px; min-height: 42px; font-size: 14px; color: var(--testo); }
+.doc-apri:hover { background: var(--superficie-2); }
+.doc-tit { flex: 1; min-width: 0; overflow-wrap: anywhere; } .doc-tit .sub { display: block; } .doc-data { white-space: nowrap; }
+.doc-mod { border: 0; background: none; width: 40px; min-height: 40px; padding: 0; color: var(--testo-2); flex: none; }
+.doc-anno { display: flex; align-items: center; justify-content: flex-start; gap: 6px; width: 100%; border: 0; background: none; border-radius: 8px; padding: 6px 4px; min-height: 38px; font-size: 13.5px; font-weight: 600; text-align: left; }
+.doc-anno i { font-style: normal; width: 14px; color: var(--testo-2); } .doc-anno + .doc-el { margin-left: 20px; }
+.doc-file { display: grid; grid-template-columns: minmax(0, 1fr) 38px; gap: 2px 8px; align-items: end; margin-top: 8px; } .doc-file input { width: 100%; } .doc-file button { padding: 0; }
+.doc-file > .sub { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.mutuo-box { margin-top: 12px; } button.mutuo-vai { width: 100%; margin-top: 0; text-align: left; font-size: inherit; color: var(--testo); } .mutuo-dentro { margin-top: 8px; }
+
+/* ───── v26: Lettore ───── */
+body.lettore-aperto { overflow: hidden; }
+.lettore { --accento: var(--c-strum); position: fixed; inset: 0; z-index: 35; background: var(--sfondo); display: flex; flex-direction: column; }
+html.tel-scala .lettore { zoom: 1.13636; }   /* a grandezza piena anche col telefono a scala 0,88 */
+.lettore [hidden] { display: none !important; }
+.let-barra, .let-cerca { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--bordo); background: var(--superficie); }
+.let-barra { padding-top: max(6px, env(safe-area-inset-top)); }
+.let-barra button, .let-cerca button { min-width: 40px; min-height: 38px; padding: 0 8px; font-size: 17px; }
+.let-tit { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+.let-com { display: flex; align-items: center; gap: 6px; }
+.let-pag-n { font-size: 13.5px; color: var(--testo-2); white-space: nowrap; } .let-pag-n input { width: 46px; min-height: 36px; padding: 2px 4px; text-align: center; }
+.let-drive { font-size: 13px; padding: 4px 10px; min-height: 38px; white-space: nowrap; }
+.let-cerca input { flex: 1; min-width: 0; max-width: 360px; }
+.let-corpo { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--superficie-2); outline: none; touch-action: pan-x pan-y; overscroll-behavior: contain; }
+.let-pagine { width: max-content; min-width: 100%; padding: 8px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 10px; } .let-pagine:empty { display: none; }
+.let-foglio { position: relative; background: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .25); flex: none; overflow: hidden; }
+.let-foglio canvas, .let-foglio img { display: block; width: 100%; height: 100%; max-width: none; }
+.let-trovato { position: absolute; background: #ffd400; opacity: .4; border-radius: 2px; pointer-events: none; } .let-trovato.qui { background: #ff7a00; opacity: .5; }
+.let-avviso { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; } .let-avviso .t { max-width: 420px; width: 100%; text-align: center; }
+@media (max-width: 620px) {
+  .let-barra { flex-wrap: wrap; } .let-tit { order: 1; } .let-drive { order: 2; } .let-com { order: 3; width: 100%; justify-content: space-between; }
+  .let-cerca { flex-wrap: wrap; } .let-cerca input { flex-basis: 55%; } .let-cerca .sub { order: 5; width: 100%; } .let-cerca .sub:empty { display: none; }
+}

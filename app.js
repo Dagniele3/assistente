@@ -29,7 +29,8 @@ const SCHEDE = ['Movimenti', 'Scheda', 'Log', 'Scadenze', 'Spesa', 'Pasti', 'Pes
   'Piatti', 'Piani', 'Calendario piani', 'Cibo giorni', 'Storico cibo',   // v20
   'Mangiato',   // v21
   'Posizioni', 'Osservati', 'Universo', 'Prezzi', 'Bilanci', 'Tesi', 'Diario investimenti', 'Macro', 'Eventi', 'Notizie',   // v24: investimenti
-  'Dolori', 'Esami', 'Valori esami'];   // v25: salute
+  'Dolori', 'Esami', 'Valori esami',   // v25: salute
+  'Documenti'];   // v26
 // v11: le righe degli Appunti si inviano solo allo script v11 (quello vecchio le scarterebbe): fino ad allora restano in coda.
 const SCHEDE_V11 = ['Appunti', 'Sezioni appunti'];
 // v20: idem per le schede del cibo
@@ -40,6 +41,9 @@ const SCHEDE_V21 = ['Mangiato', 'Categorie'];
 const SCHEDE_V24 = ['Posizioni', 'Osservati', 'Tesi', 'Diario investimenti', 'Eventi', 'Prezzi'];
 // v25: le schede della salute aspettano lo script 25 (fino ad allora restano in coda sul dispositivo)
 const SCHEDE_V25 = ['Dolori', 'Esami', 'Valori esami'];
+// v26: i documenti aspettano lo script 26
+const SCHEDE_V26 = ['Documenti'];
+function script26() { return Number((dati && dati.versione) || 0) >= 26; }
 function script25() { return Number((dati && dati.versione) || 0) >= 25; }
 function script11() { return Number((dati && dati.versione) || 0) >= 11; }
 
@@ -170,7 +174,7 @@ async function sincronizza() {
       coda = coda.filter(o => o !== op);
       LS.set('coda', coda);
     }
-    const inviate = coda.filter(o => o.tipo !== 'quaderno' && (SCHEDE_V25.indexOf(o.scheda) < 0 || script25()) && (SCHEDE_V11.indexOf(o.scheda) < 0 || script11()) && (SCHEDE_V20.indexOf(o.scheda) < 0 || script20()) && (SCHEDE_V21.indexOf(o.scheda) < 0 || script21()) && (SCHEDE_V24.indexOf(o.scheda) < 0 || script24()));
+    const inviate = coda.filter(o => o.tipo !== 'quaderno' && (SCHEDE_V26.indexOf(o.scheda) < 0 || script26()) && (SCHEDE_V25.indexOf(o.scheda) < 0 || script25()) && (SCHEDE_V11.indexOf(o.scheda) < 0 || script11()) && (SCHEDE_V20.indexOf(o.scheda) < 0 || script20()) && (SCHEDE_V21.indexOf(o.scheda) < 0 || script21()) && (SCHEDE_V24.indexOf(o.scheda) < 0 || script24()));
     if (inviate.length) {
       inviate.forEach(o => { o._inviata = true; });   // v11: da qui non si uniscono più modifiche a queste operazioni
       await api('sync', { operazioni: inviate });
@@ -228,7 +232,10 @@ function ridisegnaSeLibero() {
   if (document.body.classList.contains('quaderno-aperto')) return;
   if (AP.ed && AP.ed.inUso()) return;   // v11: mentre si scrive in un appunto
   if ($('#f-esame') || $('#f-dolore')) return;   // v25: modulo della salute aperto
+  if ($('#f-doc') || LETTORE.aperto()) return;   // v26: modulo di un documento o Lettore aperti
+  const y = /^(bollette|documenti|documenti-vita|pdf)$/.test(percorso().nome) ? window.scrollY : 0;
   disegna();
+  if (y) window.scrollTo(0, y);   // v26: queste pagine restano dov'erano
 }
 
 // ───────────────────────── Calcoli ─────────────────────────
@@ -370,7 +377,7 @@ function pastiOggi() {
 // ───────────────────────── Router ─────────────────────────
 
 const VISTE = {
-  '': vistaHome, finanze: vistaFinanze, movimenti: vistaMovimenti, budget: vistaBudget, bollette: vistaBollette, mutuo: vistaMutuoCasa, dati: vistaDati, scadenze: vistaScadenze, spesa: vistaSpesa,
+  '': vistaHome, finanze: vistaFinanze, movimenti: vistaMovimenti, budget: vistaBudget, bollette: vistaBollette, mutuo: vistaMutuoCasa, dati: vistaDati, documenti: vistaDocumenti, 'documenti-vita': vistaDocumentiVita, pdf: vistaLettore, /* v26 */ scadenze: vistaScadenze, spesa: vistaSpesa,
   allenamento: vistaAllenamento, scheda: vistaScheda, progressi: vistaProgressi, mobilita: vistaMobilita, // v16
   cibo: vistaCibo, dieta: vistaCibo, piano: vistaPiano, controlli: vistaControlli, settimana: vistaSettimanaCibo, alimenti: vistaAlimenti, obiettivi: vistaObiettivi, peso: vistaPeso, impostazioni: main => vistaImpostazioni(main, false),
   meteo: vistaMeteo, salute: vistaSalute, esami: vistaEsami, sonno: vistaSonno,   // v25
@@ -713,7 +720,7 @@ function disegnaFinanze(main) {
       ${unMese ? '' : `<p class="piccolo">Le variabili sono il margine vero: <strong>−10%</strong> vale <strong>${eu((S - F) * 0.1 / nM * 12)} all'anno</strong>.</p>`}</div>
       <ul class="elenco">${vk.length ? vk.map(k => `<li><div class="corpo">${k}</div><div class="num">${eu(voci[k])}${unMese ? '' : ` <span class="piccolo">· ${eu(voci[k] / nM)}/mese</span>`}</div></li>`).join('') : '<li class="vuoto">Nessuna spesa fissa.</li>'}</ul></div></div>`;
 
-  h += collegamentoMutuo();   // v25: il mutuo ha la sua pagina
+  h += collegamentoMutuo();   // v26: il mutuo sta in Bollette
   h += `${sezioneDaAssegnare()}${bottonePenna('Movimenti')}`;
   main.innerHTML = h;
   collegaFinanze(main);
@@ -836,14 +843,27 @@ function sezioneMutuo() {
         <div id="mutuo-sim-esito"><p class="piccolo">Scrivi una cifra: vedi come cambiano rata, durata e interessi.</p></div></div></div>`;
 }
 
-/** v25: pagina Mutuo (prima in fondo alla Panoramica). */
+/** v26: il Mutuo è un riquadro dentro Bollette, chiuso finché non si tocca. #/mutuo (Panoramica e tablet SOLDI) lo apre. */
+let mutuoAperto = false;
 function vistaMutuoCasa(main) {
-  main.innerHTML = `<div class="testata"><h1>Mutuo</h1></div>${sezioneMutuo() || '<div class="carta vuoto">Mancano i dati del mutuo: si scrivono nella scheda Parametri del foglio (capitale, rate totali, prima rata, tasso).</div>'}`;
-  collegaMutuo(main);
+  mutuoAperto = true;
+  history.replaceState(history.state, '', '#/bollette');
+  vistaBollette(main, percorso().query);
+  setTimeout(() => { const b = $('#mutuo-box'); if (b) window.scrollTo(0, window.scrollY + b.getBoundingClientRect().top - ($('#testa').offsetHeight || 0) - 8); }, 0);   // dopo lo scrollTo(0, 0) di disegna()
 }
+const testoMutuo = m => `<span><strong>Mutuo</strong> <span class="piccolo">${m ? `debito ${euro0.format(m.residuo)} · ${m.pagate} rate su ${m.N}` : 'mancano i dati'}</span></span>`;
 function collegamentoMutuo() {
   const m = pianoMutuo();
-  return m ? `<a class="carta riga-avviso mutuo-vai" href="#/mutuo"><span><strong>Mutuo</strong> <span class="piccolo">debito ${euro0.format(m.residuo)} · ${m.pagate} rate su ${m.N}</span></span><span>›</span></a>` : '';
+  return m ? `<a class="carta riga-avviso mutuo-vai" href="#/mutuo">${testoMutuo(m)}<span>›</span></a>` : '';
+}
+function riquadroMutuo() {
+  return `<section class="mutuo-box" id="mutuo-box"><button type="button" class="carta mutuo-vai" id="mutuo-apri" aria-expanded="${mutuoAperto}">${testoMutuo(pianoMutuo())}<span>${mutuoAperto ? '▾' : '▸'}</span></button>
+    ${mutuoAperto ? `<div class="mutuo-dentro">${sezioneMutuo() || '<div class="carta vuoto">Mancano i dati del mutuo: si scrivono nella scheda Parametri del foglio (capitale, rate totali, prima rata, tasso).</div>'}</div>` : ''}</section>`;
+}
+function collegaRiquadroMutuo(main) {
+  const box = $('#mutuo-box', main);
+  if (mutuoAperto) collegaMutuo(box);
+  $('#mutuo-apri', box).onclick = () => { mutuoAperto = !mutuoAperto; box.outerHTML = riquadroMutuo(); collegaRiquadroMutuo(main); };
 }
 
 function dettaglioCatMeseFin(mov, c, tot, mc, bud, col, mese, prec) {
@@ -1077,9 +1097,9 @@ function disegnaMovimenti(main) {
 
 // v11 §4: prima le schede per vedere, poi Regole (per modificare), poi budget e mutuo.
 // v15.1: prima le tre schede per analizzare (dal generale al dettaglio), poi le impostazioni (Regole, Budget, Mutuo).
-const SCHEDE_FINANZE = [['finanze', 'Panoramica'], ['bollette', 'Bollette'], ['movimenti', 'Movimenti'], ['mutuo', 'Mutuo']];   // v25: + Mutuo
+const SCHEDE_FINANZE = [['finanze', 'Panoramica'], ['bollette', 'Bollette'], ['movimenti', 'Movimenti'], ['documenti', 'Documenti']];   // v26: Documenti al posto del Mutuo (ora in Bollette)
 // v18 (W1): "Mutuo" diventa "Dati" (carica movimenti + specifiche del mutuo); l'indirizzo #/mutuo resta.
-const SCHEDE_FINANZE_IMP = [['regole', 'Regole'], ['budget', 'Budget'], ['dati', 'Dati']];
+const SCHEDE_FINANZE_IMP = [['regole', 'Regole'], ['budget', 'Budget']];   // v26: Dati è in Documenti (+ dato)
 
 /** v11 §4: link piccolo in fondo a Movimenti e Bollette verso la scheda Regole (vai = riquadro da mostrare). */
 function linkRegole(vai) {
@@ -1324,7 +1344,8 @@ function vistaBollette(main, query) {
   const gruppi = casa.gruppi || [];
   if (!gruppi.length) {
     main.innerHTML = `<div class="testata"><h1>Bollette</h1></div>${schedeFinanze('bollette')}
-      <div class="carta piccolo">Le bollette si ricavano dai Movimenti: compaiono quando lo script del foglio è alla versione 6.</div>`;
+      <div class="carta piccolo">Le bollette si ricavano dai Movimenti: compaiono quando lo script del foglio è alla versione 6.</div>${riquadroMutuo()}`;
+    collegaRiquadroMutuo(main);
     return;
   }
   const scelto = (query && query.get('gruppo')) || '';
@@ -1369,6 +1390,7 @@ function vistaBollette(main, query) {
               : `<span class="testo-giallo">${c.stato === 'ritardo' ? '⚠' : '⏳'} ${esc(c.fornitore)} ${c.stato === 'ritardo' ? 'senza addebito' : 'in attesa'}</span>`).join(' · ') : '<span class="piccolo">nessuna mail collegata</span>'}</strong></div>`; })()}
           <p class="piccolo">I suoi addebiti sono nel Dettaglio qui sotto.</p></div></div></li>` : ''}`).join('')}</ul>
     </div>
+    ${riquadroMutuo()}
     <div class="carta" style="margin-top:12px">
       <div class="budget-testa"><div class="etichetta" style="margin:0">Dettaglio</div>
         ${g ? `<button class="chip chip-giallo chip-piccolo" id="bo-togli">⚡ ${esc(g.nome)} ✕</button>` : '<span class="piccolo">tutte · tocca un gruppo per filtrare</span>'}</div>
@@ -1381,6 +1403,7 @@ function vistaBollette(main, query) {
         : `<p class="piccolo">Nessun addebito${g ? ' ' + esc(g.nome) : ''} negli ultimi ${mesiP} mesi.</p>`}
     </div>
     ${linkRegole('bollette')}`;
+  collegaRiquadroMutuo(main);
   // v15.1: il gruppo si apre sotto la sua riga; tornando qui la pagina resta dov'era (disegna() riparte dall'alto).
   if (bollettePosizione != null) { const y = bollettePosizione; bollettePosizione = null; setTimeout(() => window.scrollTo(0, y), 0); }
   const vai = (gr, m) => { bollettePosizione = window.scrollY; location.hash = '#/bollette?' + new URLSearchParams(Object.assign(gr ? { gruppo: gr } : {}, { mesi: m || mesiP })).toString(); };
@@ -1424,24 +1447,19 @@ function valoreCampo(v, tipo) {
   return String(v);
 }
 
-function vistaDati(main) {
-  // v18 (W4): "Dati" = Carica movimenti (export Intesa trascinato o scelto). v18.1: tolte le specifiche del mutuo
-  // (inserite una volta nel foglio); il mutuo si vede in Panoramica.
+/** Riquadro Carica movimenti (v18, W4). v26: dentro Documenti di Soldi, con "+ dato" o l'indirizzo #/dati (vistaDati è in documenti.js). */
+function riquadroCaricaMovimenti() {
   const imp = dati.importMovimenti || null;
-  main.innerHTML = `
-    <div class="testata"><h1>Dati</h1><span class="piccolo">import automatico ogni giorno alle 7</span></div>
-    ${schedeFinanze('mutuo')}
-    <div class="carta"><div class="etichetta">Carica movimenti</div>
+  return `<div class="carta" style="margin-bottom:10px"><div class="etichetta">Carica movimenti</div>
       <div class="carica" id="carica"><div class="ico">⇪</div>
         <div class="tit solo-grande">Trascina qui l'export Intesa</div><div class="tit solo-tel">Carica l'export Intesa</div>
         <div class="sotto">.xlsx o .csv · si importa subito, i doppioni si saltano</div>
         <button type="button" class="primario" id="carica-scegli">Scegli il file…</button>
         <input type="file" id="carica-file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></div>
       <div id="carica-esito"></div>
-      ${imp && imp.quando ? `<p class="piccolo" style="margin:10px 0 0">Ultimo import: ${esc(dataOraBreve(imp.quando))}${imp.automatico ? ' (automatico)' : ''}${imp.ultimoMovimento ? ' · ultimo movimento ' + esc(giornoMese(imp.ultimoMovimento)) : ''}</p>` : ''}
-    </div>
-    <p class="piccolo" style="margin-top:14px">I dati del mutuo stanno nella scheda Parametri del foglio; la pagina è <a href="#/mutuo">Mutuo</a>.</p>`;
-  caricaMovimenti(main);
+      <p class="piccolo" style="margin:10px 0 0">Import automatico ogni giorno alle 7.</p>
+      ${imp && imp.quando ? `<p class="piccolo" style="margin:4px 0 0">Ultimo import: ${esc(dataOraBreve(imp.quando))}${imp.automatico ? ' (automatico)' : ''}${imp.ultimoMovimento ? ' · ultimo movimento ' + esc(giornoMese(imp.ultimoMovimento)) : ''}</p>` : ''}
+    </div>`;
 }
 
 /**
@@ -3998,6 +4016,7 @@ function aggiornaBadgeFuori() { /* v25: il numero lo mette disegnaTesta (Strumen
 // rapido o finestra aperti): prima salva l'appunto aperto; la coda delle modifiche sta già in localStorage e resta.
 let swRicarica = false;
 function sicuroRicaricare() {
+  if ($('#f-doc') || LETTORE.aperto()) return false;   // v26: anche a pagina nascosta (si sceglie un file, o c'è un PDF aperto)
   if (document.hidden) return true;
   const a = document.activeElement;
   if (a && !a.disabled && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return false;
@@ -4038,7 +4057,7 @@ pianificaSync(0);
 /** Voce della barra in basso per una pagina (v7): le sottopagine accendono la loro sezione. */
 function gruppoNav(nome) {
   if (nome === 'meteo') return 'fuori';   // v25
-  if (SCHEDE_FINANZE.concat(SCHEDE_FINANZE_IMP).some(s => s[0] === nome)) return 'finanze';
+  if (nome === 'mutuo' || nome === 'dati' || SCHEDE_FINANZE.concat(SCHEDE_FINANZE_IMP).some(s => s[0] === nome)) return 'finanze';
   if (SCHEDE_CIBO.some(s => s[0] === nome) || nome === 'dieta') return 'cibo';
   if (SCHEDE_ALL.some(s => s[0] === nome)) return 'allenamento';
   if (SCHEDE_FUORI.some(s => s[0] === nome) || nome === 'tranquillita') return 'fuori';

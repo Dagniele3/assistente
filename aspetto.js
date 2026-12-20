@@ -24,14 +24,15 @@ function areeWeb() {
       { nome: 'Allenamento', pag: SCHEDE_ALL },
       { nome: 'Cibo', pag: [['cibo', 'Oggi'], ['settimana', 'Settimana'], ['piano', 'Piani'], ['alimenti', 'Alimenti']], reg: [['obiettivi', 'Obiettivi']] },
       { nome: 'Peso', pag: [['peso', 'Pesata e andamento']] }] },   // v25.3: sezione sua, si raggiunge con un tocco
-    { k: 'vita', nome: 'Vita', voci: [{ nome: '', pag: [['scadenze', 'Scadenze'], ['spesa', 'Liste'], ['appunti', 'Appunti']] }] },
+    { k: 'vita', nome: 'Vita', voci: [{ nome: '', pag: [['scadenze', 'Scadenze'], ['spesa', 'Liste'], ['appunti', 'Appunti'], ['documenti-vita', 'Documenti']] }] },   // v26: + Documenti
     { k: 'strum', nome: 'Strumenti', voci: [
-      { nome: 'Meteo', pag: [['meteo', 'Previsioni'], ['vola', 'Volo'], ['fuori', 'Uscite']], reg: [['tranquillita', 'Tranquillità']] }] },
+      { nome: 'Meteo', pag: [['meteo', 'Previsioni'], ['vola', 'Volo'], ['fuori', 'Uscite']], reg: [['tranquillita', 'Tranquillità']] },
+      { nome: 'Lettore PDF', pag: [['pdf', 'Documenti e file']] }] },   // v26
     { k: 'imp', nome: 'Impostazioni', fuoriBarra: true, voci: [{ nome: '', pag: [['impostazioni', 'Stato']] }] },   // v25.1: in fondo alla barra (telefono: ⚙ in alto)
   ];
 }
 /** Pagine senza pillola propria: accendono quella da cui si aprono. */
-const PAGINA_DI = { controlli: 'settimana', dieta: 'cibo', uscita: 'fuori', anno: 'fuori' };
+const PAGINA_DI = { controlli: 'settimana', dieta: 'cibo', uscita: 'fuori', anno: 'fuori', mutuo: 'bollette', dati: 'documenti' };
 let ultimaPagina = null;   // area o area/voce → ultima pagina vista
 
 /** Disegna barra delle aree, voci e pillole per la pagina aperta. */

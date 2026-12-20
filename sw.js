@@ -20,8 +20,9 @@
 // v25.1: figura del corpo in 3D con gli organi (corpo3d.js, corpo3d-dati.js), Impostazioni in fondo alla barra.
 // v25.2: ora del pagamento nei movimenti (serve lo script 25.2).
 // v25.3: descrizioni intere, Incassato in Panoramica, figura 3D più morbida.
-const CACHE = 'assistente-v25-3';
-const FILE = ['./', './index.html', './app.css', './aspetto.css', './aspetto.js', './nota.js', './meteo.js', './corpo3d-dati.js', './viso3d-dati.js', './corpo3d.js', './salute.js', './appunti.js', './giorni.js', './cibo.js', './cibo-vista.js', './invest.js', './invest-vista.js', './alimenti-base.js', './app.js', './disegni-mob.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+// v26: Documenti (documenti.js) e Lettore PDF (lettore.js; pdfjs/ non è in elenco: entra in cache la prima volta che si apre un PDF).
+const CACHE = 'assistente-v26';
+const FILE = ['./', './index.html', './app.css', './aspetto.css', './aspetto.js', './nota.js', './meteo.js', './corpo3d-dati.js', './viso3d-dati.js', './corpo3d.js', './salute.js', './documenti.js', './lettore.js', './appunti.js', './giorni.js', './cibo.js', './cibo-vista.js', './invest.js', './invest-vista.js', './alimenti-base.js', './app.js', './disegni-mob.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 // pagine che hanno risposto "gestisco" (si ricaricano da sole, in modo sicuro)
 const gestite = new Set();
