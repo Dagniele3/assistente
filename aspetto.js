@@ -22,7 +22,8 @@ function areeWeb() {
     { k: 'corpo', nome: 'Corpo', voci: [
       { nome: 'Salute', pag: [['salute', 'Corpo'], ['esami', 'Esami e visite'], ['sonno', 'Sonno e cuore']] },
       { nome: 'Allenamento', pag: SCHEDE_ALL },
-      { nome: 'Cibo', pag: [['cibo', 'Oggi'], ['settimana', 'Settimana'], ['peso', 'Peso'], ['piano', 'Piani'], ['alimenti', 'Alimenti']], reg: [['obiettivi', 'Obiettivi']] }] },
+      { nome: 'Cibo', pag: [['cibo', 'Oggi'], ['settimana', 'Settimana'], ['piano', 'Piani'], ['alimenti', 'Alimenti']], reg: [['obiettivi', 'Obiettivi']] },
+      { nome: 'Peso', pag: [['peso', 'Pesata e andamento']] }] },   // v25.3: sezione sua, si raggiunge con un tocco
     { k: 'vita', nome: 'Vita', voci: [{ nome: '', pag: [['scadenze', 'Scadenze'], ['spesa', 'Liste'], ['appunti', 'Appunti']] }] },
     { k: 'strum', nome: 'Strumenti', voci: [
       { nome: 'Meteo', pag: [['meteo', 'Previsioni'], ['vola', 'Volo'], ['fuori', 'Uscite']], reg: [['tranquillita', 'Tranquillità']] }] },
@@ -64,9 +65,9 @@ function disegnaTesta(p) {
   testa.classList.toggle('senza-voci', !conVoci);
   testa.classList.toggle('tre-voci', A.voci.length > 2);
   $('#area-t').textContent = A.nome;
-  $('#voci').innerHTML = conVoci ? A.voci.map(v => `<a href="#/${v === V ? v.pag[0][0] : ultimaPagina[A.k + '/' + v.nome] || v.pag[0][0]}" class="${v === V ? 'attiva' : ''}">${v.nome}</a>`).join('') : '';
+  $('#voci').innerHTML = conVoci ? A.voci.map(v => `<a href="#/${v !== V && v.pag.concat(v.reg || []).some(x => x[0] === ultimaPagina[A.k + '/' + v.nome]) ? ultimaPagina[A.k + '/' + v.nome] : v.pag[0][0]}" class="${v === V ? 'attiva' : ''}">${v.nome}</a>`).join('') : '';
   const pill = (x, reg) => `<a href="#/${x[0]}" class="${reg ? 'reg' : ''} ${x[0] === nome ? 'attiva' : ''}">${esc(x[1])}${x[0] === 'fuori' ? badge : ''}</a>`;
-  $('#pillole').innerHTML = V.pag.length + (V.reg || []).length > 1 ? V.pag.map(x => pill(x)).join('') + (V.reg ? '<span class="ingr" aria-hidden="true">⚙</span>' + V.reg.map(x => pill(x, true)).join('') : '') : '';
+  $('#pillole').innerHTML = conVoci || V.pag.length + (V.reg || []).length > 1 ? V.pag.map(x => pill(x)).join('') + (V.reg ? '<span class="ingr" aria-hidden="true">⚙</span>' + V.reg.map(x => pill(x, true)).join('') : '') : '';
   const on = $('#pillole .attiva'), box = $('#pillole');
   if (on) box.scrollLeft = Math.max(0, on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth) / 2);
   misuraTesta();

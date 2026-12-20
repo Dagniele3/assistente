@@ -1,42 +1,19 @@
 // v25.1: figura 3D del corpo (Corpo › Salute). Si gira col dito o col mouse a 360°, si tocca una parte per sceglierla.
-// Vista Organi: pelle trasparente e organi interni da toccare. WebGL senza librerie: si ridisegna solo quando cambia qualcosa.
+// Vista Viso (v25.3): primo piano della testa con occhi, naso, orecchie, bocca. Vista Organi: pelle trasparente e organi interni da toccare. WebGL senza librerie: si ridisegna solo quando cambia qualcosa.
 // Le forme (corpo3d-dati.js) si caricano la prima volta che si apre la pagina; senza WebGL salute.js usa la figura piatta.
 /* global CORPO3D */
 'use strict';
 
 var OMINO3D = (function () {
   const PARTI = ['generale', 'testa', 'occhi', 'denti', 'collo', 'spalla_dx', 'spalla_sx', 'petto', 'addome', 'bacino', 'braccio_dx', 'braccio_sx', 'coscia_dx', 'coscia_sx', 'ginocchio_dx', 'ginocchio_sx', 'gamba_dx', 'gamba_sx', 'dorso', 'lombare', 'glutei',
-    'cervello', 'tiroide', 'polmoni', 'cuore', 'fegato', 'stomaco', 'milza', 'pancreas', 'reni', 'intestino', 'vescica'];   // al massimo 32 (tavolozza)
-  const TINTE = { cervello: [226, 190, 186], tiroide: [214, 160, 140], polmoni: [222, 184, 180], cuore: [196, 138, 130], fegato: [172, 126, 112], stomaco: [222, 182, 150], milza: [164, 124, 136], pancreas: [224, 196, 140], reni: [178, 132, 116], intestino: [226, 192, 168], vescica: [214, 200, 156] };
-  // Da un punto del corpo (metri, x > 0 = sinistra della persona, z > 0 = davanti) al numero della parte.
-  // Stesso testo per la scheda grafica e per JS: così quello che si vede è quello che si tocca.
-  const REGOLA = `
-    float u = abs(x);
-    float lato = x > 0.0 ? 1.0 : 0.0;
-    if (y > 1.600 - 0.32 * z && u < 0.1) {
-      if (z > 0.05 && (u - 0.030) * (u - 0.030) / 0.000144 + (y - 1.690) * (y - 1.690) / 0.000042 < 1.0) return 2.0;
-      if (z > 0.06 && u * u / 0.000484 + (y - 1.624) * (y - 1.624) / 0.000018 < 1.0) return 3.0;
-      return 1.0;
-    }
-    if (y > 1.478 + 0.25 * u - 0.25 * z && u < 0.12) return 4.0;
-    if (u > 0.138 + 0.10 * (1.46 - y) && y > 1.315 - 0.35 * (u - 0.19)) return 5.0 + lato;
-    if (y > 0.70 && u > 0.168 + 0.17 * (1.30 - y)) return 10.0 + lato;
-    if (z > -0.006) {
-      if (y > 1.215) return 7.0;
-      if (y > 1.005) return 8.0;
-      if (y > 0.795 + 0.62 * u) return 9.0;
-    } else {
-      if (y > 1.19) return 18.0;
-      if (y > 1.005) return 19.0;
-      if (y > 0.825) return 20.0;
-    }
-    if (y > 0.565) return 12.0 + lato;
-    if (y > 0.445) return 14.0 + lato;
-    return 16.0 + lato;`;
-  const parteIn = new Function('x', 'y', 'z', 'var abs = Math.abs;' + REGOLA.replace(/float /g, 'var '));   // eslint-disable-line no-new-func
+    'cervello', 'tiroide', 'polmoni', 'cuore', 'fegato', 'stomaco', 'milza', 'pancreas', 'reni', 'intestino', 'vescica', 'genitali', 'naso', 'orecchie', 'gengive', 'lingua'];   // al massimo 64 (tavolozza)
+  const TINTE = { cervello: [226, 190, 186], tiroide: [214, 160, 140], polmoni: [222, 184, 180], cuore: [196, 138, 130], fegato: [172, 126, 112], stomaco: [222, 182, 150], milza: [164, 124, 136], pancreas: [224, 196, 140], reni: [178, 132, 116], intestino: [226, 192, 168], vescica: [214, 200, 156], genitali: [214, 168, 152] };
+  // Le parti sono scritte punto per punto nei dati (strumenti/crea-corpo3d.js): quello che si vede colorato è quello che si tocca.
+  const ZONE_VISO = ['testa', 'occhi', 'naso', 'orecchie', 'denti', 'collo'].map(k => PARTI.indexOf(k)), NEL_VISO = { occhi: 1, denti: 1, naso: 1, orecchie: 1 };
   const DIST = 5.2, PENDE = 0.07;   // distanza, sguardo un po' dall'alto
   let CENTRO = 0.89, MEZZA = 0.945;   // altezza guardata e mezza altezza visibile: cambiano nella vista Organi (più da vicino)
-  let tela, gl, prog, punti, facce, tex, u = {}, giro = 0, colori = null, scelta = -1, scegli = null, inAttesa = 0, guasto = false, organi = false, nPelle = 0;
+  let tela, gl, prog, punti, facce, tex, u = {}, giro = 0, colori = null, scelta = -1, scegli = null, inAttesa = 0, guasto = false, organi = false, viso = false, nPelle = 0, tinte = null, nPunti = 0, M = null;
+  const maglie = {};   // corpo e viso: ognuno coi suoi punti
 
   function decodifica(t) { const s = atob(t), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return new Uint16Array(b.buffer); }
   /** Normali di un organo (le somma dalle facce). */
@@ -49,64 +26,130 @@ var OMINO3D = (function () {
     }
     for (let i = v0 * 7; i < (v0 + n) * 7; i += 7) { const l = Math.hypot(P[i + 3], P[i + 4], P[i + 5]) || 1; P[i + 3] /= l; P[i + 4] /= l; P[i + 5] /= l; }
   }
-  /** Metà salvata + specchio, con le normali; poi gli organi. */
-  function maglia() {
-    const q = decodifica(CORPO3D.punti), f = decodifica(CORPO3D.facce), N = q.length / 3, nor = new Float32Array(N * 3), P = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) { P[i * 3] = q[i * 3] / 20000; P[i * 3 + 1] = q[i * 3 + 1] / 20000 - .02; P[i * 3 + 2] = q[i * 3 + 2] / 20000 - .2; }
-    for (let i = 0; i < f.length; i += 3) {
-      const a = f[i] * 3, b = f[i + 1] * 3, c = f[i + 2] * 3, ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
-      const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
-      [a, b, c].forEach(k => { nor[k] += x; nor[k + 1] += y; nor[k + 2] += z; });
-    }
-    const org = CORPO3D.organi.map(o => ({ k: PARTI.indexOf(o.k), q: decodifica(o.punti), f: decodifica(o.facce) }));
-    punti = new Float32Array((N * 2 + org.reduce((s, o) => s + o.q.length / 3, 0)) * 7); nPelle = f.length * 2;
-    facce = new Uint16Array(nPelle + org.reduce((s, o) => s + o.f.length, 0));
-    for (let i = 0; i < N; i++) {
-      if (!q[i * 3]) nor[i * 3] = 0;   // sulla linea di mezzo
-      const l = Math.hypot(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]) || 1;
-      for (let m = 0; m < 2; m++) { const o = (i + m * N) * 7, s = m ? -1 : 1; punti.set([s * P[i * 3], P[i * 3 + 1], P[i * 3 + 2], s * nor[i * 3] / l, nor[i * 3 + 1] / l, nor[i * 3 + 2] / l, 0], o); }
-    }
-    for (let i = 0; i < f.length; i += 3) { facce.set([f[i], f[i + 1], f[i + 2]], i); facce.set([f[i] + N, f[i + 2] + N, f[i + 1] + N], f.length + i); }
-    let v0 = N * 2, f0 = nPelle;
+  const byte = t => { const s = atob(t), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; };
+  /** Punti, facce, normali e zone della pelle; poi i pezzi (organi, oppure occhi e denti). */
+  function maglia(D) {
+    const q = decodifica(D.punti), f = decodifica(D.facce), N = q.length / 3;
+    const org = D.organi.map(o => ({ k: PARTI.indexOf(o.k), q: decodifica(o.punti), f: decodifica(o.facce), peso: o.peso }));
+    const tot = N + org.reduce((s, o) => s + o.q.length / 3, 0);
+    punti = new Float32Array(tot * 7); nPelle = f.length; nPunti = N;
+    facce = new Uint16Array(nPelle + org.reduce((s, o) => s + o.f.length, 0)); facce.set(f);
+    const ombra = new Uint8Array(tot).fill(255), peso = D.peso ? new Uint8Array(tot) : null;
+    ombra.set(byte(D.ombra)); if (peso) peso.set(byte(D.peso));
+    for (let i = 0; i < N; i++) punti.set([q[i * 3] / 20000 - .7, q[i * 3 + 1] / 20000 - .02, q[i * 3 + 2] / 20000 - .2, 0, 0, 0, 0], i * 7);
+    normali(0, nPelle, 0, N);
+    let v0 = N, f0 = nPelle;
     org.forEach(o => {
       const n = o.q.length / 3;
       for (let i = 0; i < n; i++) punti.set([o.q[i * 3] / 20000 - .2, o.q[i * 3 + 1] / 20000 - .02, o.q[i * 3 + 2] / 20000 - .2, 0, 0, 0, o.k], (v0 + i) * 7);
       for (let i = 0; i < o.f.length; i++) facce[f0 + i] = o.f[i] + v0;
       normali(f0, f0 + o.f.length, v0, n);
+      if (peso && o.peso) peso.fill(255, v0, v0 + n);
       v0 += n; f0 += o.f.length;
     });
+    const z = byte(D.zona);
+    return { punti, facce, nPelle, nPunti, ombra, zona: D.tinta ? z.map(i => ZONE_VISO[i]) : z, tinta: D.tinta ? byte(D.tinta) : null, peso, labbra: D.labbra ? byte(D.labbra) : null, cerniera: D.cerniera, chiusa: peso ? punti.slice() : null, aperta: false, fatte: '', buf: null };
   }
 
-  function prepara() {
-    const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o) || 'shader'); gl.attachShader(prog, o); };
-    prog = gl.createProgram();
-    sh(gl.VERTEX_SHADER, `attribute vec3 p, n; attribute float o; uniform vec2 g, k, m; uniform float r; varying vec3 vp, vn; varying float vo;
-      vec3 gira(vec3 a) { vec3 b = vec3(a.x * g.x + a.z * g.y, a.y, a.z * g.x - a.x * g.y); return vec3(b.x, b.y * k.x - b.z * k.y, b.z * k.x + b.y * k.y); }
-      void main() { vp = p; vo = o; vn = gira(n); vec3 q = gira(p - vec3(0.0, m.x, 0.0)); float d = ${DIST.toFixed(1)} - q.z;
-        gl_Position = vec4(q.x * ${DIST.toFixed(1)} / m.y / r, q.y * ${DIST.toFixed(1)} / m.y, (d - ${DIST.toFixed(1)}) * d, d); }`);
-    sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec3 vp, vn; varying float vo; uniform sampler2D t; uniform float sel, velo; uniform vec3 linea, segno;
-      float parte(float x, float y, float z) {${REGOLA} }
-      float diversa(float a, vec3 q, float e) { return abs(parte(q.x + e, q.y, q.z) - a) + abs(parte(q.x - e, q.y, q.z) - a) + abs(parte(q.x, q.y + e, q.z) - a) + abs(parte(q.x, q.y - e, q.z) - a) + abs(parte(q.x, q.y, q.z + e) - a) + abs(parte(q.x, q.y, q.z - e) - a); }
-      void main() {
-        if (velo > 0.5) { float w = 0.07 + 0.55 * pow(1.0 - max(normalize(vn).z, 0.0), 2.2); gl_FragColor = vec4(linea * w, w); return; }
-        float a = vo > 0.5 ? floor(vo + 0.5) : parte(vp.x, vp.y, vp.z); vec3 c = texture2D(t, vec2((a + 0.5) / 32.0, 0.5)).rgb; vec3 n = normalize(vn);
-        float luce = 0.60 + 0.34 * max(dot(n, normalize(vec3(-0.45, 0.65, 0.75))), 0.0) + 0.16 * max(dot(n, normalize(vec3(0.8, 0.1, 0.5))), 0.0);
-        float bordo = pow(1.0 - max(n.z, 0.0), 3.0);
-        float lucido = pow(max(dot(n, normalize(vec3(-0.25, 0.4, 1.0))), 0.0), 24.0) * 0.10;
-        c = c * luce * (1.0 - 0.28 * bordo) + lucido;
-        if (vo > 0.5) { if (abs(a - sel) < 0.5 && n.z < 0.42) c = segno; }
-        else if (a < 1.5 || a > 3.5) { if (abs(a - sel) < 0.5) { if (diversa(a, vp, 0.0085) > 0.5) c = segno; } else if (diversa(a, vp, 0.0026) > 0.5) c = mix(c, linea, 0.45); }
-        gl_FragColor = vec4(c, 1.0); }`);
-    gl.bindAttribLocation(prog, 0, 'p'); gl.bindAttribLocation(prog, 1, 'n'); gl.bindAttribLocation(prog, 2, 'o');
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) || 'programma');
-    gl.useProgram(prog);
-    ['g', 'k', 'm', 'velo', 'r', 't', 'sel', 'linea', 'segno'].forEach(x => { u[x] = gl.getUniformLocation(prog, x); });
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, punti, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, facce, gl.STATIC_DRAW);
+  /** v25.3: scegliendo "Bocca e denti" la mandibola scende e si vedono i denti. */
+  function bocca(apri) {
+    if (!M.peso || M.aperta === apri) return;
+    M.aperta = apri;
+    const [cy, cz] = M.cerniera, n = punti.length / 7;
+    punti.set(M.chiusa);
+    if (apri) {
+      for (let i = 0; i < n; i++) if (M.peso[i]) {
+        const a = .20 * M.peso[i] / 255, y = punti[i * 7 + 1] - cy, z = punti[i * 7 + 2] - cz, c = Math.cos(a), s = Math.sin(a);
+        punti[i * 7 + 1] = cy + y * c - z * s; punti[i * 7 + 2] = cz + y * s + z * c;
+      }
+      for (let i = 0; i < nPunti; i++) punti[i * 7 + 1] += (M.labbra[i] - 128) / 127 * .0042;
+      for (let i = 0; i < n; i++) punti[i * 7 + 3] = punti[i * 7 + 4] = punti[i * 7 + 5] = 0;
+      normali(0, facce.length, 0, n);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, M.buf[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, punti);
+  }
+
+  /**
+   * v25.3: colore di ogni punto della pelle, sfumato fra una parte e l'altra: il colore della parte si media coi punti vicini
+   * per qualche giro (circa 3 cm di passaggio). Si rifà solo quando cambiano i colori, non mentre si gira.
+   */
+  function coloraPelle(px) {
+    const chi = px.join(), { zona, ombra, tinta } = M;
+    if (chi === M.fatte) return;
+    M.fatte = chi;
+    const N = punti.length / 7, nP = nPunti;
+    let a = new Float32Array(nP * 3); const peso = new Float32Array(nP);
+    for (let i = 0; i < nP; i++) for (let w = 0; w < 3; w++) a[i * 3 + w] = px[zona[i] * 4 + w];
+    for (let giri = 0; giri < 7; giri++) {
+      const b = a.slice(); peso.fill(1);
+      for (let i = 0; i < nPelle; i += 3) for (let e = 0; e < 3; e++) {
+        const p = facce[i + e], q = facce[i + (e + 1) % 3];
+        for (let w = 0; w < 3; w++) { b[p * 3 + w] += a[q * 3 + w]; b[q * 3 + w] += a[p * 3 + w]; }
+        peso[p]++; peso[q]++;
+      }
+      for (let i = 0; i < nP; i++) for (let w = 0; w < 3; w++) b[i * 3 + w] /= peso[i];
+      a = b;
+    }
+    const u8 = new Uint8Array(N * 4);
+    for (let i = 0; i < nP; i++) for (let w = 0; w < 3; w++) u8[i * 4 + w] = tinta ? a[i * 3 + w] * tinta[i * 3 + w] / 255 : a[i * 3 + w];
+    for (let i = 0; i < N; i++) u8[i * 4 + 3] = ombra[i];
+    gl.bindBuffer(gl.ARRAY_BUFFER, tinte); gl.bufferSubData(gl.ARRAY_BUFFER, 0, u8);
+  }
+
+  /** Passa alla maglia del corpo o del viso. */
+  function usa(nome) {
+    M = maglie[nome] || (maglie[nome] = maglia(nome === 'viso' ? window.VISO3D : CORPO3D));
+    ({ punti, facce, nPelle, nPunti } = M);
+    if (!M.buf) {
+      M.buf = [gl.createBuffer(), gl.createBuffer(), gl.createBuffer()]; M.fatte = '';
+      gl.bindBuffer(gl.ARRAY_BUFFER, M.buf[0]); gl.bufferData(gl.ARRAY_BUFFER, punti, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, M.buf[1]); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, facce, gl.STATIC_DRAW);
+      const u8 = new Uint8Array(punti.length / 7 * 4).fill(255);
+      gl.bindBuffer(gl.ARRAY_BUFFER, M.buf[2]); gl.bufferData(gl.ARRAY_BUFFER, u8, gl.DYNAMIC_DRAW);
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, M.buf[1]); gl.bindBuffer(gl.ARRAY_BUFFER, M.buf[0]);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 28, 12);
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24);
+    tinte = M.buf[2]; gl.bindBuffer(gl.ARRAY_BUFFER, tinte);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 4, 0);
+  }
+
+  function prepara() {
+    Object.keys(maglie).forEach(k => { maglie[k].buf = null; });
+    const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o) || 'shader'); gl.attachShader(prog, o); };
+    prog = gl.createProgram();
+    sh(gl.VERTEX_SHADER, `attribute vec3 p, n; attribute vec4 c; attribute float o; varying vec4 vc; uniform vec2 g, k, m; uniform float r; varying vec3 vp, vn; varying float vo;
+      vec3 gira(vec3 a) { vec3 b = vec3(a.x * g.x + a.z * g.y, a.y, a.z * g.x - a.x * g.y); return vec3(b.x, b.y * k.x - b.z * k.y, b.z * k.x + b.y * k.y); }
+      void main() { vp = p; vo = o; vc = c; vn = gira(n); vec3 q = gira(p - vec3(0.0, m.x, 0.0)); float d = ${DIST.toFixed(1)} - q.z;
+        gl_Position = vec4(q.x * ${DIST.toFixed(1)} / m.y / r, q.y * ${DIST.toFixed(1)} / m.y, (d - ${DIST.toFixed(1)}) * d, d); }`);
+    sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec3 vp, vn; varying vec4 vc; varying float vo; uniform sampler2D t; uniform float sel, velo, primo; uniform vec3 linea, segno;
+      void main() {
+        if (velo > 0.5) { float w = 0.07 + 0.55 * pow(1.0 - max(normalize(vn).z, 0.0), 2.2); gl_FragColor = vec4(linea * w, w); return; }
+        float a = floor(vo + 0.5); vec3 c = vo > 0.5 ? texture2D(t, vec2((a + 0.5) / 64.0, 0.5)).rgb : vc.rgb;
+        vec3 n = normalize(vn);
+        float luce = 0.72 + 0.24 * max(dot(n, normalize(vec3(-0.45, 0.65, 0.75))), 0.0) + 0.10 * max(dot(n, normalize(vec3(0.8, 0.1, 0.5))), 0.0);
+        float bordo = pow(1.0 - max(n.z, 0.0), 3.0);
+        float lucido = pow(max(dot(n, normalize(vec3(-0.25, 0.4, 1.0))), 0.0), 24.0) * (vo > 0.5 ? 0.10 : 0.02);   // pelle opaca (v25.3)
+        c = c * luce * (1.0 - (vo > 0.5 ? 0.28 : 0.16) * bordo) + lucido;
+        if (vo < 0.5) {   // v25.3, pelle: luce grande dall'alto a sinistra, riempimento, ombre calde nelle pieghe, velo chiaro sui bordi
+          float o = vc.a * vc.a, kl = max(dot(n, normalize(vec3(-0.55, 0.62, 0.62))) * 0.72 + 0.28, 0.0), fl = max(dot(n, normalize(vec3(0.85, 0.05, 0.45))), 0.0), al = n.y * 0.5 + 0.5;
+          vec3 l = vec3(1.0, 0.99, 0.97) * kl * 0.56 * mix(0.55, 1.0, o) + vec3(0.90, 0.95, 1.0) * fl * 0.12 + mix(vec3(0.36, 0.36, 0.38), vec3(0.47, 0.47, 0.47), al) * mix(0.35, 1.0, o);
+          vec3 h = normalize(normalize(vec3(-0.55, 0.62, 0.62)) + vec3(0.0, 0.0, 1.0));
+          c = vc.rgb * l + pow(max(dot(n, h), 0.0), 18.0) * 0.05 * o + bordo * 0.05;
+        }
+        if (vo > 0.5 && primo > 0.5) {   // v25.3, viso: occhi, denti, gengive, lingua
+          float o = vc.a * vc.a, kl = max(dot(n, normalize(vec3(-0.55, 0.62, 0.62))) * 0.6 + 0.4, 0.0);
+          vec3 b = texture2D(t, vec2((a + 0.5) / 64.0, 0.5)).rgb; float lu = 0.16;
+          if (a < 3.5) o = mix(o, 1.0, 0.50);
+          c = b * (kl * 0.55 + 0.52) * mix(0.22, 1.0, o) + pow(max(dot(n, normalize(vec3(-0.25, 0.32, 1.0))), 0.0), 40.0) * lu * mix(0.3, 1.0, o);
+        } else if (vo > 0.5) { if (abs(a - sel) < 0.5 && n.z < 0.42) c = segno; }
+        gl_FragColor = vec4(c, 1.0); }`);
+    gl.bindAttribLocation(prog, 0, 'p'); gl.bindAttribLocation(prog, 1, 'n'); gl.bindAttribLocation(prog, 2, 'o'); gl.bindAttribLocation(prog, 3, 'c');
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) || 'programma');
+    gl.useProgram(prog);
+    ['g', 'k', 'm', 'velo', 'r', 't', 'sel', 'primo', 'linea', 'segno'].forEach(x => { u[x] = gl.getUniformLocation(prog, x); });
     tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(x => gl.texParameteri(gl.TEXTURE_2D, x[0], x[1]));
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.clearColor(0, 0, 0, 0);
@@ -122,18 +165,26 @@ var OMINO3D = (function () {
     const d = Math.min(2, window.devicePixelRatio || 1), w = Math.round(tela.clientWidth * d), h = Math.round(tela.clientHeight * d);
     if (!w || !h) return;
     if (tela.width !== w || tela.height !== h) { tela.width = w; tela.height = h; }
-    const scuro = document.documentElement.dataset.tema === 'scuro', base = scuro ? [150, 158, 170] : [226, 214, 204], rosso = scuro ? [226, 96, 88] : [222, 74, 64], blu = scuro ? [92, 142, 226] : [98, 142, 226], px = new Uint8Array(32 * 4);
+    const scuro = document.documentElement.dataset.tema === 'scuro', base = scuro ? [186, 188, 192] : [240, 240, 241], rosso = scuro ? [226, 96, 88] : [222, 74, 64], blu = scuro ? [92, 142, 226] : [98, 142, 226], px = new Uint8Array(64 * 4);
     PARTI.forEach((k, i) => {
-      let c = k === 'occhi' ? misto(base, [40, 44, 52], .72) : k === 'denti' ? misto(base, [150, 60, 60], .45) : TINTE[k] || base;
-      if (colori.dol[k]) c = misto(base, rosso, .85); else if (colori.giallo && colori.giallo[k]) c = scuro ? [250, 204, 84] : [244, 184, 44]; else if (colori.ha[k]) c = misto(base, blu, .8);
-      else if (i === scelta) c = misto(c, rgb('--accento-omino'), .28);
+      let c =  TINTE[k] || base;
+      const q = i === scelta ? 1 : organi ? .85 : .6;   // v25.3: la parte scelta ha il colore pieno, le altre più tenue
+      if (colori.dol[k]) c = misto(base, rosso, q); else if (colori.giallo && colori.giallo[k]) c = misto(base, scuro ? [250, 204, 84] : [244, 184, 44], organi ? 1 : q); else if (colori.ha[k] && !viso) c = misto(base, blu, q);   // nel viso gli esami sono solo il pallino sul bottone
+      else if (i === scelta) c = misto(c, rgb('--accento-omino'), organi ? .6 : viso ? .5 : .7);
+      if (!organi && !viso && NEL_VISO[k]) return;
       px.set([c[0], c[1], c[2], 255], i * 4);
     });
+    if (!organi) coloraPelle(px);
+    if (viso) [['denti', [250, 244, 228]], ['gengive', [216, 128, 122]], ['lingua', [214, 116, 112]]].forEach(([k, c]) => {   // i pezzi veri tengono il loro colore; i denti scelti si velano
+      if (k === 'denti') c = colori.dol[k] ? misto(c, rosso, .40) : PARTI[scelta] === k ? misto(c, rgb('--accento-omino'), .10) : c;
+      px.set([c[0], c[1], c[2], 255], PARTI.indexOf(k) * 4);
+    });
     gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 32, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 64, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
     gl.uniform2f(u.g, Math.cos(giro), Math.sin(giro)); gl.uniform2f(u.k, Math.cos(PENDE), Math.sin(PENDE)); gl.uniform1f(u.r, w / h); gl.uniform2f(u.m, CENTRO, MEZZA); gl.uniform1f(u.velo, 0); gl.uniform1i(u.t, 0);
-    gl.uniform1f(u.sel, scelta); gl.uniform3fv(u.linea, (organi ? scuro ? [150, 165, 190] : [120, 108, 100] : misto(base, [20, 24, 30], .55)).map(x => x / 255)); gl.uniform3fv(u.segno, rgb('--testo').map(x => x / 255));
-    if (!organi) { gl.drawElements(gl.TRIANGLES, nPelle, gl.UNSIGNED_SHORT, 0); return; }
+    gl.uniform1f(u.sel, scelta); gl.uniform3fv(u.linea, (organi ? scuro ? [150, 165, 190] : [120, 108, 100] : misto(base, [20, 24, 30], .55)).map(x => x / 255)); gl.uniform3fv(u.segno, misto(rgb('--accento-omino'), [0, 50, 45], .3).map(x => x / 255));
+    gl.uniform1f(u.primo, viso ? 1 : 0);
+    if (!organi) { gl.drawElements(gl.TRIANGLES, viso && PARTI[scelta] === 'denti' ? facce.length : nPelle, gl.UNSIGNED_SHORT, 0); return; }   // a bocca chiusa denti e lingua non si disegnano
     gl.drawElements(gl.TRIANGLES, facce.length - nPelle, gl.UNSIGNED_SHORT, nPelle * 2);
     gl.uniform1f(u.velo, 1); gl.enable(gl.BLEND);   // la pelle sopra, trasparente
     gl.drawElements(gl.TRIANGLES, nPelle, gl.UNSIGNED_SHORT, 0);
@@ -147,8 +198,8 @@ var OMINO3D = (function () {
     const indietro = a => { const y = a[1] * ck + a[2] * sk, z = a[2] * ck - a[1] * sk; return [a[0] * cg - z * sg, y, a[0] * sg + z * cg]; };   // dallo sguardo al corpo
     const O = indietro([0, 0, DIST]), D = indietro([(fx * 2 - 1) * MEZZA * r, (1 - fy * 2) * MEZZA, -DIST]);
     O[1] += CENTRO;
-    let meglio = Infinity, chi = 0;
-    for (let i = organi ? nPelle : 0, fine = organi ? facce.length : nPelle; i < fine; i += 3) {
+    let meglio = Infinity, chi = 0, quale = 0;
+    for (let i = organi ? nPelle : 0, fine = organi || viso ? facce.length : nPelle; i < fine; i += 3) {
       const a = facce[i] * 7, b = facce[i + 1] * 7, c = facce[i + 2] * 7;
       const ex = punti[b] - punti[a], ey = punti[b + 1] - punti[a + 1], ez = punti[b + 2] - punti[a + 2], fX = punti[c] - punti[a], fY = punti[c + 1] - punti[a + 1], fZ = punti[c + 2] - punti[a + 2];
       const px = D[1] * fZ - D[2] * fY, py = D[2] * fX - D[0] * fZ, pz = D[0] * fY - D[1] * fX, det = ex * px + ey * py + ez * pz;
@@ -158,12 +209,12 @@ var OMINO3D = (function () {
       const qx = ty * ez - tz * ey, qy = tz * ex - tx * ez, qz = tx * ey - ty * ex, V = (D[0] * qx + D[1] * qy + D[2] * qz) / det;
       if (V < 0 || U + V > 1) continue;
       const T = (fX * qx + fY * qy + fZ * qz) / det;
-      if (T > 0 && T < meglio) { meglio = T; chi = punti[a + 6]; }
+      if (T > 0 && T < meglio) { meglio = T; chi = punti[a + 6]; quale = facce[i]; }
     }
     if (meglio === Infinity) return '';
     if (organi) return PARTI[chi];
-    const k = PARTI[parteIn(O[0] + D[0] * meglio, O[1] + D[1] * meglio, O[2] + D[2] * meglio)];
-    return k === 'occhi' || k === 'denti' ? 'testa' : k;   // troppo piccoli per il dito: hanno i loro bottoni
+    const k = PARTI[chi || M.zona[quale]];
+    return k === 'gengive' || k === 'lingua' ? 'denti' : k;
   }
   /** Col dito si sbaglia di poco: se sotto non c'è niente si prova attorno. */
   function toccaVicino(fx, fy) {
@@ -173,7 +224,6 @@ var OMINO3D = (function () {
   }
 
   function crea() {
-    maglia();
     tela = document.createElement('canvas');
     tela.className = 'omino omino3d'; tela.tabIndex = 0;
     tela.setAttribute('role', 'img'); tela.setAttribute('aria-label', 'Figura del corpo in 3D: trascina o usa le frecce per girarla, tocca una parte per sceglierla');
@@ -181,7 +231,7 @@ var OMINO3D = (function () {
     if (!gl) throw new Error('niente WebGL');
     prepara();
     tela.addEventListener('webglcontextlost', e => e.preventDefault());
-    tela.addEventListener('webglcontextrestored', () => { try { prepara(); chiedi(); } catch (e) { guasto = true; } });
+    tela.addEventListener('webglcontextrestored', () => { try { prepara(); usa(viso ? 'viso' : 'corpo'); chiedi(); } catch (e) { guasto = true; } });
     let g = null;
     const fraz = e => { const b = tela.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };   // non offsetX: sul telefono la pagina è a scala 0,88
     tela.onpointerdown = e => { if (e.button || g) return; g = { id: e.pointerId, x: e.clientX, giro, mosso: false }; try { tela.setPointerCapture(e.pointerId); } catch (_) { /* non serve */ } };
@@ -202,13 +252,14 @@ var OMINO3D = (function () {
   }
 
   return {
-    nomi: null, parteIn: (x, y, z) => PARTI[parteIn(x, y, z)],
+    nomi: null,
     /** Mette la figura nel riquadro. La tela è una sola e si riusa: i contesti WebGL sono pochi. Falso = niente 3D. */
     monta(dove, o) {
       if (guasto) return false;
-      if (!window.CORPO3D) {
+      const manca = o.vista === 'viso' ? !window.VISO3D : !window.CORPO3D;
+      if (manca) {
         const s = document.createElement('script');
-        s.src = 'corpo3d-dati.js';
+        s.src = o.vista === 'viso' ? 'viso3d-dati.js' : 'corpo3d-dati.js';
         s.onload = () => { if (dove.isConnected && !OMINO3D.monta(dove, o)) o.manca(); };
         s.onerror = () => { s.remove(); if (dove.isConnected) o.manca(); };
         dove.innerHTML = '<div class="omino3d sub"></div>';
@@ -216,9 +267,13 @@ var OMINO3D = (function () {
         return true;
       }
       try { if (!tela) crea(); } catch (e) { guasto = true; tela = null; gl = null; console.warn('Figura 3D non disponibile: ' + e.message); return false; }
-      colori = o.colori; scelta = PARTI.indexOf(o.scelta); scegli = o.scegli; organi = !!o.organi;
-      CENTRO = organi ? 1.315 : .89; MEZZA = organi ? .505 : .945;
+      colori = o.colori; scelta = PARTI.indexOf(o.scelta); scegli = o.scegli; organi = o.vista === 'organi';
+      if (o.vista === 'viso' && !viso) giro = 0;   // il primo piano parte di fronte
+      viso = o.vista === 'viso';
+      CENTRO = organi ? 1.275 : viso ? 1.612 : .868; MEZZA = organi ? .535 : viso ? .158 : .925;
       if (scelta === 0) scelta = -1;
+      try { usa(viso ? 'viso' : 'corpo'); } catch (e) { guasto = true; return false; }
+      if (viso) bocca(PARTI[scelta] === 'denti');
       dove.replaceChildren(tela);
       disegna();
       return true;

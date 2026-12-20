@@ -273,7 +273,7 @@ svg.traccia { width: 100%; height: auto; display: block; }
 .dettaglio-bollette li { display: flex; align-items: center; gap: 8px; padding: 7px 0; }
 .dettaglio-bollette .data-riga { width: 46px; flex: none; font-size: 13px; color: var(--testo-2); }
 .dettaglio-bollette .pallino-gruppo { width: 9px; height: 9px; border-radius: 50%; flex: none; }
-.dettaglio-bollette .corpo { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dettaglio-bollette .corpo { flex: 1; min-width: 0; overflow-wrap: anywhere; }   /* v25.3: testo intero, va a capo */
 .chip-piccolo { min-height: 26px; font-size: 13px; padding: 2px 10px; }
 /* v9: Scadenze (fatta il, data passata, storico) */
 .campo-check { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--testo-2); width: 100%; }
@@ -780,6 +780,11 @@ body.ap-tutto.ap-cassetto .ap-guscio > .ap-elenco { left: var(--ap-ws); width: v
 .pan-sel .testata { margin: 0; }
 .pan-sel .mese-sel span { min-width: 150px; }
 .pan-kpi { margin-top: 12px; }
+/* v25.3: cinque riquadri su una riga (PC e tablet), 3 + 2 se è più stretto, 2 + 2 + 1 sul telefono */
+.pan-kpi.cinque { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.pan-kpi.cinque .carta { padding: 12px 13px; min-width: 0; }
+.pan-kpi.cinque .grande { font-size: clamp(20px, 2vw, 26px); white-space: nowrap; }
+@media (max-width: 899px) { .pan-kpi.cinque { grid-template-columns: repeat(6, minmax(0, 1fr)); } .pan-kpi.cinque .carta { grid-column: span 2; } .pan-kpi.cinque .carta:nth-child(n+4) { grid-column: span 3; } }
 .riga-avviso { display: block; margin-top: 12px; padding: 12px 16px; }
 .sotto-h2 { margin: -6px 0 10px; }
 .grafico-fin { width: 100%; height: auto; display: block; margin-top: 10px; }
@@ -823,6 +828,7 @@ body.ap-tutto.ap-cassetto .ap-guscio > .ap-elenco { left: var(--ap-ws); width: v
   .pan-kpi .carta { padding: 12px; }
   .pan-kpi .grande { font-size: 22px; }
   .pan-kpi .riga2 { font-size: 14px; }
+  .pan-kpi.cinque { grid-template-columns: 1fr 1fr; gap: 8px; } .pan-kpi.cinque .carta, .pan-kpi.cinque .carta:nth-child(n+4) { grid-column: auto; } .pan-kpi.cinque .carta:last-child { grid-column: 1 / -1; }
 }
 
 /* ───────── v15.2 Liste (ex Spesa): Spesa in cima, gruppi di liste, liste da comprare e da preparare ───────── */

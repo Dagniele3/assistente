@@ -119,6 +119,11 @@ body.ap-tutto { padding-left: 0; }
   .area-t { font-size: 17px; }
   .seg a { padding: 4px 10px; }
   .barra.tre-voci .area-t { display: none; }
+  /* v25.3: quattro sezioni in Corpo: si stringono, ✎ e ⚙ restano sulla stessa riga */
+  .barra.tre-voci .testa-1 { column-gap: 4px; } .barra.tre-voci .seg { gap: 0; padding: 3px 2px; } .barra.tre-voci .seg a { padding: 4px 7px; font-size: 13px; }
+  .barra.tre-voci .stato-sync { max-width: 52px; }
+  /* pesata: numero sopra, i quattro pulsanti sotto in fila */
+  .peso-input { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } .peso-input .valore { grid-column: 1 / -1; order: -1; text-align: center; } .peso-input button { min-width: 0; width: 100%; padding-left: 0; padding-right: 0; }
   .avviso-toast { bottom: 76px; }
   .barra-sel { bottom: 76px; }
   body { font-size: 15.5px; }
@@ -204,7 +209,7 @@ a#home-meteo { display: flex; align-items: center; gap: 10px; color: var(--testo
 
 /* ───────── Salute ───────── */
 .omino { display: block; height: 400px; margin: 8px auto; max-width: 100%; }
-:root { --accento-omino: #f0a030; }
+:root { --accento-omino: #35b597; }   /* parte scelta: verde acqua (il giallo sembrava un livido) */
 .sal-viste { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; } .chip .puntino { margin: 0 5px 0 0; }
 .omino3d { width: 250px; height: 430px; margin: 4px auto; touch-action: pan-y; cursor: grab; outline-offset: -2px; border-radius: 11px; -webkit-user-select: none; user-select: none; }
 .zona { cursor: pointer; } .zona rect, .zona ellipse { fill: var(--superficie-2); stroke: color-mix(in srgb, var(--testo-2) 45%, var(--bordo)); stroke-width: 1.5; }

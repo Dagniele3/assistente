@@ -5,10 +5,11 @@
 /* global OMINO3D, $, $$, esc, n, righe, salva, elimina, nuovoId, oggiK, spostaGiorni, giorniTra, testoGiorni, dataBreve, daChiave, calcPeso, num1, toast, api, applicaLocale, persisti, script25, tessera, tesseraN, dati, oreMinuti, graficoPeso, calcScadenze, normalizza */
 'use strict';
 
-const ZONE_CORPO = { generale: 'Generale · sangue', testa: 'Testa', occhi: 'Occhi', denti: 'Denti', collo: 'Collo', spalla_dx: 'Spalla destra', spalla_sx: 'Spalla sinistra', petto: 'Petto e cuore', addome: 'Addome', bacino: 'Bacino e anche',
+const ZONE_CORPO = { generale: 'Generale · sangue', testa: 'Testa', occhi: 'Occhi', naso: 'Naso', orecchie: 'Orecchie', denti: 'Bocca e denti', collo: 'Collo', spalla_dx: 'Spalla destra', spalla_sx: 'Spalla sinistra', petto: 'Petto e cuore', addome: 'Addome', bacino: 'Bacino e anche',
   braccio_dx: 'Braccio destro', braccio_sx: 'Braccio sinistro', coscia_dx: 'Coscia destra', coscia_sx: 'Coscia sinistra', ginocchio_dx: 'Ginocchio destro', ginocchio_sx: 'Ginocchio sinistro', gamba_dx: 'Gamba e piede destro', gamba_sx: 'Gamba e piede sinistro',
   dorso: 'Schiena alta', lombare: 'Zona lombare', glutei: 'Glutei',
-  cervello: 'Cervello', tiroide: 'Tiroide', polmoni: 'Polmoni', cuore: 'Cuore e circolazione', fegato: 'Fegato', stomaco: 'Stomaco', milza: 'Milza', pancreas: 'Pancreas', reni: 'Reni', intestino: 'Intestino', vescica: 'Vescica e vie urinarie' };
+  cervello: 'Cervello', tiroide: 'Tiroide', polmoni: 'Polmoni', cuore: 'Cuore e circolazione', fegato: 'Fegato', stomaco: 'Stomaco', milza: 'Milza', pancreas: 'Pancreas', reni: 'Reni', intestino: 'Intestino', vescica: 'Vescica e vie urinarie', genitali: 'Pene e testicoli' };
+const PARTI_VISO = ['occhi', 'naso', 'orecchie', 'denti'];   // v25.3: vista Viso
 /** v25.1: organi e nomi dei valori del sangue che li riguardano di solito. Serve solo a raggrupparli: nessuna diagnosi. */
 const ORGANI_CORPO = {
   cervello: null, tiroide: /\b(tsh|f?t3|f?t4|tireotropina|tiroxina|tireoglobulina|anti ?-?tpo|calcitonina)\b/, polmoni: null,
@@ -17,11 +18,11 @@ const ORGANI_CORPO = {
   stomaco: /\b(gastrina|pepsinogeno|helicobacter)\b/, milza: null,
   pancreas: /\b(glicemia|glucosio|insulina|hba1c|glicata|glicosilata|amilasi|lipasi|c ?-?peptide)\b/,
   reni: /\b(creatinina|azotemia|urea|egfr|gfr|filtrato|uricemia|acido urico|cistatina|microalbuminuria)\b/,
-  intestino: /\b(calprotectina|transglutaminasi|sangue occulto)\b/, vescica: /\b(psa|urinocoltura)\b/ };
-const eOrgano = k => k in ORGANI_CORPO;
+  intestino: /\b(calprotectina|transglutaminasi|sangue occulto)\b/, vescica: /\b(psa|urinocoltura)\b/, genitali: /\b(testosterone|spermiogramma)\b/ };
+const eOrgano = k => k in ORGANI_CORPO, eViso = k => PARTI_VISO.includes(k);
 const NOMI_VALORI = ['ALT (GPT)', 'AST (GOT)', 'GGT', 'Bilirubina totale', 'Fosfatasi alcalina', 'Albumina', 'Creatinina', 'Azotemia', 'eGFR', 'Acido urico', 'Glicemia', 'Emoglobina glicata', 'Colesterolo totale', 'HDL', 'LDL', 'Trigliceridi', 'TSH', 'FT3', 'FT4', 'Amilasi', 'Lipasi', 'Emoglobina', 'Globuli bianchi', 'Globuli rossi', 'Piastrine', 'Ferritina', 'Ferro', 'Vitamina D', 'Vitamina B12', 'Proteina C reattiva', 'VES'];
-const stSalute = { organi: false, zona: '', dietro: false, modulo: '', voto: 4, filtro: 'tutto', modifica: '', valori: 0 };
-const zonaDi = r => { const z = normalizza(r.Zona); return Object.keys(ZONE_CORPO).find(k => k === String(r.Zona) || normalizza(ZONE_CORPO[k]) === z) || 'generale'; };
+const stSalute = { vista: '', zona: '', dietro: false, modulo: '', voto: 4, filtro: 'tutto', modifica: '', valori: 0 };
+const zonaDi = r => { const z = normalizza(r.Zona); return Object.keys(ZONE_CORPO).find(k => k === String(r.Zona) || k === z || normalizza(ZONE_CORPO[k]) === z) || 'generale'; };
 const perData = (a, b) => String(b.Data).localeCompare(String(a.Data));
 const eVisita = e => normalizza(e.Tipo) === 'visita';
 const dolori = () => righe('Dolori').filter(r => r.Data).sort(perData);
@@ -60,11 +61,12 @@ function vistaSalute(main) {
   const peso = calcPeso(), anno = peso.misure.filter(m => m.data >= spostaGiorni(oggiK(), -365)), delta = anno.length > 1 ? anno[anno.length - 1].kg - anno[0].kg : null;
   const v = prossimeVisite(), f = dati.fisico || {}, p = f.prontezza || {};
   const ora = x => oreMinuti(x);
+  const sg = segniCorpo(), organi = st.vista === 'organi', punto = z => organi || !(sg.dol[z] || sg.ha[z]) ? '' : `<i class="puntino" style="background:var(--${sg.dol[z] ? 'rosso' : 'blu'})"></i>`;   // v25.3: pallino sul bottone
   main.innerHTML = `${avvisoScript()}<div class="g gsal">
-    ${tessera('Tocca una parte', `<div class="sal-viste"><div class="seg"><button type="button" data-organi="" class="${st.organi ? '' : 'attiva'}">Corpo</button><button type="button" data-organi="1" class="${st.organi ? 'attiva' : ''}">Organi</button></div></div><div id="sal-figura"></div>
+    ${tessera('Tocca una parte', `<div class="sal-viste"><div class="seg">${[['', 'Corpo'], ['viso', 'Viso'], ['organi', 'Organi']].map(x => `<button type="button" data-vista="${x[0]}" class="${st.vista === x[0] ? 'attiva' : ''}">${x[0] === 'viso' ? punto(PARTI_VISO.find(z => sg.dol[z]) || PARTI_VISO.find(z => sg.ha[z])) : ''}${x[1]}</button>`).join('')}</div></div><div id="sal-figura"></div>
       <div class="sub" id="sal-gira" style="text-align:center;margin:-2px 0 8px">↔ trascina per girarlo</div>
-      <div class="chips" style="justify-content:center">${(st.organi ? ['generale'].concat(Object.keys(ORGANI_CORPO)) : ['generale', 'occhi', 'denti']).map(z => `<button type="button" class="chip ${st.zona === z ? 'attivo' : ''}" data-z="${z}">${z === 'cuore' ? 'Cuore' : z === 'vescica' ? 'Vescica' : ZONE_CORPO[z]}</button>`).join('')}</div>
-      <div class="sub" style="text-align:center;margin-top:7px"><i class="puntino" style="background:var(--rosso)"></i>dolore nell'ultimo mese &nbsp; <i class="puntino" style="background:var(--blu)"></i>esami o visite${st.organi ? '<br><i class="puntino" style="background:#f0b429"></i>ultimo valore fuori dal riferimento' : ''}</div>`, { a: 'corpo' })}
+      <div class="chips" style="justify-content:center">${(organi ? ['generale'].concat(Object.keys(ORGANI_CORPO)) : st.vista === 'viso' ? ['testa'].concat(PARTI_VISO) : ['generale']).map(z => `<button type="button" class="chip ${st.zona === z ? 'attivo' : ''}" data-z="${z}">${punto(z)}${z === 'cuore' ? 'Cuore' : z === 'vescica' ? 'Vescica' : ZONE_CORPO[z]}</button>`).join('')}</div>
+      <div class="sub" style="text-align:center;margin-top:7px"><i class="puntino" style="background:var(--rosso)"></i>dolore nell'ultimo mese &nbsp; <i class="puntino" style="background:var(--blu)"></i>esami o visite${organi ? '<br><i class="puntino" style="background:#f0b429"></i>ultimo valore fuori dal riferimento' : ''}</div>`, { a: 'corpo' })}
     ${pannelloZona()}
     <div class="col">
       ${tessera('Peso · ultimi 12 mesi', `<div class="n m">${peso.ultimo ? num1.format(peso.ultimo.kg) + ' kg' : '—'} <small>${delta == null ? '' : (delta > 0 ? '+' : delta < 0 ? '−' : '') + num1.format(Math.abs(delta)) + ' kg dal ' + salDataAnno(anno[0].data)}</small></div><div class="grafico">${graficoPeso(mediaSettimane(anno), 365)}</div><div class="sub"><a href="#/peso">Pesata e andamento ›</a></div>`, { a: 'corpo', info: 'Un punto per settimana: la media delle pesate di quei giorni.' })}
@@ -73,14 +75,14 @@ function vistaSalute(main) {
   const scegli = z => { st.zona = z; st.modulo = ''; ridisegna(); if (innerWidth < 900) $('#sal-zona', main).scrollIntoView({ block: 'start' }); };
   OMINO3D.nomi = ZONE_CORPO;
   const piatta = () => {   // senza 3D: figura piatta; gli organi si scelgono dai bottoni
-    $('#sal-figura', main).innerHTML = st.organi ? '<p class="sub" style="text-align:center">Qui la figura 3D non è disponibile: scegli l\'organo dai bottoni.</p>'
+    $('#sal-figura', main).innerHTML = st.vista ? '<p class="sub" style="text-align:center">Qui la figura 3D non è disponibile: scegli la parte dai bottoni.</p>'
       : `<div class="sal-viste" style="margin-top:6px"><div class="seg"><button type="button" data-lato="" class="${st.dietro ? '' : 'attiva'}">Davanti</button><button type="button" data-lato="1" class="${st.dietro ? 'attiva' : ''}">Dietro</button></div></div>` + corpoSvg();
     $$('[data-lato]', main).forEach(b => { b.onclick = () => { st.dietro = !!b.dataset.lato; ridisegna(); }; });
     $$('#sal-figura [data-z]', main).forEach(b => { b.onclick = () => scegli(b.dataset.z); });
     $('#sal-gira', main).hidden = true;
   };
-  const in3d = OMINO3D.monta($('#sal-figura', main), { organi: st.organi, colori: segniCorpo(), scelta: st.zona, scegli, manca: piatta });
-  $$('[data-organi]', main).forEach(b => { b.onclick = () => { const o = !!b.dataset.organi; if (o === st.organi) return; st.organi = o; if (st.zona !== 'generale') { st.zona = ''; st.modulo = ''; } ridisegna(); }; });
+  const in3d = OMINO3D.monta($('#sal-figura', main), { vista: st.vista, colori: sg, scelta: st.zona, scegli, manca: piatta });
+  $$('[data-vista]', main).forEach(b => { b.onclick = () => { const o = b.dataset.vista; if (o === st.vista) return; st.vista = o; if (st.zona !== 'generale' || o === 'viso') { st.zona = ''; st.modulo = ''; } ridisegna(); }; });
   $$('[data-z]', main).forEach(b => { b.onclick = () => scegli(b.dataset.z); });
   if (!in3d) piatta();
   collegaZona(main, ridisegna);
@@ -173,7 +175,7 @@ function moduloEsame(zona) {
   return `<form class="pannello" id="f-esame"><b>${e ? 'Modifica' : 'Esame o visita'}</b>
     <div class="riga-str" style="margin-top:8px"><label class="campo">Tipo<select name="tipo">${['Esame', 'Analisi del sangue', 'Visita'].map(t => `<option ${e && e.Tipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="campo">Data<input type="date" name="data" value="${e ? esc(e.Data) : oggiK()}" required></label>
-      <label class="campo">Parte<select name="zona">${[['Corpo', k => !eOrgano(k)], ['Organi', eOrgano]].map(g => `<optgroup label="${g[0]}">${Object.keys(ZONE_CORPO).filter(g[1]).map(k => `<option value="${k}" ${k === z ? 'selected' : ''}>${ZONE_CORPO[k]}</option>`).join('')}</optgroup>`).join('')}</select></label></div>
+      <label class="campo">Parte<select name="zona">${[['Corpo', k => !eOrgano(k) && !eViso(k)], ['Viso', eViso], ['Organi', eOrgano]].map(g => `<optgroup label="${g[0]}">${Object.keys(ZONE_CORPO).filter(g[1]).map(k => `<option value="${k}" ${k === z ? 'selected' : ''}>${ZONE_CORPO[k]}</option>`).join('')}</optgroup>`).join('')}</select></label></div>
     <label class="campo">Cosa<input name="titolo" required maxlength="80" value="${esc(e ? e.Titolo : '')}" placeholder="es. Ecografia, Visita oculistica"></label>
     <label class="campo" style="margin-top:8px">Esito o nota<input name="esito" value="${esc(e ? e.Esito : '')}" placeholder="facoltativo"></label>
     <div id="sal-valori" ${e && e.Tipo === 'Analisi del sangue' ? '' : 'hidden'}><div class="gruppo">Valori</div><datalist id="sal-nomi">${NOMI_VALORI.map(x => `<option value="${x}">`).join('')}</datalist><div id="sal-righe">${(v.length ? v : [null]).map(riga).join('')}</div><button type="button" class="piccolo-b" id="sal-piu">＋ un altro valore</button></div>

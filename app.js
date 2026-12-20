@@ -645,12 +645,13 @@ function disegnaFinanze(main) {
     const x = pm[0], quota = budget ? Math.min(1, x.s / budget) : 0;
     const a = cumulataFin(mov, st.mese, ''), b = prec ? cumulataFin(mov, prec.k, '') : [];
     const sup = budget ? a.findIndex(v => v > budget) : -1;
-    h += `<div class="griglia-2 pan-kpi">
+    h += `<div class="griglia-2 pan-kpi cinque">
+      <div class="carta"><div class="etichetta">Incassato</div><div class="grande num testo-verde">${eu(x.e)}</div><div class="riga2">${prec ? 'vs ' + mb(prec.k) + ' ' + eu(prec.e) + (prec.e ? ` <span class="${x.e < prec.e ? 'testo-giallo' : 'testo-verde'}">${piuMeno((x.e - prec.e) / prec.e)}</span>` : '') : ''}</div></div>
       <div class="carta"><div class="etichetta">Speso</div><div class="grande num">${eu(x.s)}</div><div class="riga2">${prec ? 'vs ' + mb(prec.k) + ' ' + eu(prec.s) + (prec.s ? ` <span class="${x.s > prec.s ? 'testo-giallo' : 'testo-verde'}">${piuMeno((x.s - prec.s) / prec.s)}</span>` : '') : ''}</div></div>
       <div class="carta"><div class="etichetta">Budget ${budget ? eu(budget) : ''}</div>${budget ? `<div class="grande num ${x.s > budget ? 'testo-giallo' : 'testo-verde'}">${x.s > budget ? 'sfori ' : 'restano '}${eu(Math.abs(budget - x.s))}</div>
         <div class="avanz"><span style="width:${quota * 100}%;background:${x.s > budget ? 'var(--giallo)' : 'var(--accento)'}"></span></div>` : '<div class="grande piccolo"><a href="#/budget">imposta i budget</a></div>'}
         <div class="riga2">media dei mesi ${eu(medS)}${medS ? ' (' + piuMeno((x.s - medS) / medS) + ')' : ''}</div></div>
-      <div class="carta"><div class="etichetta">Risparmio</div><div class="grande num ${R >= 0 ? 'testo-verde' : 'testo-giallo'}">${R >= 0 ? '+' : ''}${eu(R)}</div><div class="riga2">entrate ${eu(E)}${E ? ' · tasso ' + Math.round(tasso * 100) + '%' : ''}</div></div>
+      <div class="carta"><div class="etichetta">Risparmio</div><div class="grande num ${R >= 0 ? 'testo-verde' : 'testo-giallo'}">${R >= 0 ? '+' : ''}${eu(R)}</div><div class="riga2">${E ? Math.round(tasso * 100) + '% dell\'incassato' : 'nessuna entrata finora'}</div></div>
       <div class="carta"><div class="etichetta">Spese fisse</div><div class="grande num">${eu(F)}</div><div class="riga2">${Math.round(F / Sx * 100)}% del mese · variabili ${eu(S - F)}</div></div></div>
     <div class="carta" style="margin-top:12px"><div class="etichetta">Andamento del mese</div>
       <div class="piccolo">spesa sommata giorno per giorno · ━ ${ml(st.mese)}${prec ? ' · ┅ ' + ml(prec.k) : ''}${budget ? ' · <span class="testo-giallo">┅ budget</span>' : ''}</div>

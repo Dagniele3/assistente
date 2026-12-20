@@ -19,8 +19,9 @@
 // v25: aspetto nuovo a 5 aree (aspetto.css, aspetto.js), nota flottante (nota.js), Meteo (meteo.js), Salute (salute.js).
 // v25.1: figura del corpo in 3D con gli organi (corpo3d.js, corpo3d-dati.js), Impostazioni in fondo alla barra.
 // v25.2: ora del pagamento nei movimenti (serve lo script 25.2).
-const CACHE = 'assistente-v25-2';
-const FILE = ['./', './index.html', './app.css', './aspetto.css', './aspetto.js', './nota.js', './meteo.js', './corpo3d-dati.js', './corpo3d.js', './salute.js', './appunti.js', './giorni.js', './cibo.js', './cibo-vista.js', './invest.js', './invest-vista.js', './alimenti-base.js', './app.js', './disegni-mob.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+// v25.3: descrizioni intere, Incassato in Panoramica, figura 3D più morbida.
+const CACHE = 'assistente-v25-3';
+const FILE = ['./', './index.html', './app.css', './aspetto.css', './aspetto.js', './nota.js', './meteo.js', './corpo3d-dati.js', './viso3d-dati.js', './corpo3d.js', './salute.js', './appunti.js', './giorni.js', './cibo.js', './cibo-vista.js', './invest.js', './invest-vista.js', './alimenti-base.js', './app.js', './disegni-mob.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 // pagine che hanno risposto "gestisco" (si ricaricano da sole, in modo sicuro)
 const gestite = new Set();
